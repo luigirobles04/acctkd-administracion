@@ -3,6 +3,9 @@ import { getSupabaseAdmin } from '@/lib/supabase-server'
 import { verifyPssAccess } from '@/lib/pss-auth'
 import { buildPssAreaSnapshot } from '@/lib/campeonato/pss-kyorugi'
 
+export const dynamic = 'force-dynamic'
+export const revalidate = 0
+
 export async function GET(request, { params }) {
   try {
     const { id, num } = await params
@@ -18,7 +21,12 @@ export async function GET(request, { params }) {
     if (!auth.ok) return NextResponse.json({ error: auth.error }, { status: auth.status })
 
     const snapshot = await buildPssAreaSnapshot(sb, idCampeonato, cancha)
-    return NextResponse.json(snapshot)
+    return NextResponse.json(snapshot, {
+      headers: {
+        'Cache-Control': 'no-store, no-cache, must-revalidate, max-age=0',
+        Pragma: 'no-cache',
+      },
+    })
   } catch (e) {
     return NextResponse.json({ error: e.message }, { status: 500 })
   }

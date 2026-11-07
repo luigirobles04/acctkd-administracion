@@ -18,6 +18,22 @@ function normalizarColoresCombate(c) {
   return { ...c, color1, color2 }
 }
 
+/** El set arma el nombre con dorsal + nombres. El nombre va en ambos para que no se pierda al descargar. */
+function competidorParaSet(p) {
+  if (!p?.id_linea) return null
+  const codigo = p.dorsal || ''
+  const nombre = String(p.nombres || '').trim()
+  const visible = [codigo, nombre].filter(Boolean).join(' ')
+  return {
+    id_linea: p.id_linea,
+    dorsal: visible,
+    nombres: '',
+    academia: p.academia || '',
+    academia_logo: p.academia_logo || '',
+    foto: p.foto || '',
+  }
+}
+
 /** Snapshot completo para PSS FESTCUP (cola + llaves de un área, modo offline). */
 export async function buildPssAreaSnapshot(sb, idCampeonato, cancha) {
   const area = Number(cancha)
@@ -46,19 +62,19 @@ export async function buildPssAreaSnapshot(sb, idCampeonato, cancha) {
     es_bye: c.es_bye,
     cancha: c.cancha,
     orden_pista: c.orden_pista,
-    color1: c.color1,
-    color2: c.color2,
-    id_linea1: c.id_linea1,
-    id_linea2: c.id_linea2,
-    ganador_id_linea: c.ganador_id_linea,
+    color1: c.color1 || '',
+    color2: c.color2 || '',
+    id_linea1: c.id_linea1 || 0,
+    id_linea2: c.id_linea2 || 0,
+    ganador_id_linea: c.ganador_id_linea || 0,
     puntaje1: c.puntaje1 ?? 0,
     puntaje2: c.puntaje2 ?? 0,
-    round1_ganador: c.round1_ganador ?? null,
-    round2_ganador: c.round2_ganador ?? null,
-    round3_ganador: c.round3_ganador ?? null,
-    siguiente_llave: c.siguiente_llave ?? null,
-    competidor1: c.competidor1,
-    competidor2: c.competidor2,
+    round1_ganador: c.round1_ganador || 0,
+    round2_ganador: c.round2_ganador || 0,
+    round3_ganador: c.round3_ganador || 0,
+    siguiente_llave: c.siguiente_llave || 0,
+    competidor1: competidorParaSet(c.competidor1),
+    competidor2: competidorParaSet(c.competidor2),
     motivo_resultado: c.motivo_resultado || 'normal',
     es_exhibicion: Boolean(c.es_exhibicion),
   }))
