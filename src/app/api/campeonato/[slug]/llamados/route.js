@@ -68,7 +68,7 @@ export async function GET(request, { params }) {
           lugar: campeonato.lugar,
           estado: campeonato.estado,
         },
-        areas: ocultarNombresPublicos(areas),
+        areas,
         poomsae: ocultarNombresPublicos(poomsae),
         totalCampeonato,
         totalPoomsae,

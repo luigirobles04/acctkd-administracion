@@ -2,6 +2,7 @@
 
 import { ganadorCombate } from '@/lib/campeonato/canchas-data'
 import { RoundsMarcador, inferRoundActual } from '@/components/campeonatos/RoundsMarcador'
+import { fotoCompetidorProxyUrl } from '@/lib/campeonato/foto-competidor'
 
 function fmtCombateTV(combate, cancha) {
   if (combate?.combate_no) return combate.combate_no
@@ -9,11 +10,44 @@ function fmtCombateTV(combate, cancha) {
   return `${combate.cancha || cancha || 1}/${String(combate.orden_pista).padStart(2, '0')}`
 }
 
+function LogoAcademia({ competidor, size = 44 }) {
+  const inicial = (competidor?.academia || competidor?.nombres || '?').trim().charAt(0).toUpperCase()
+  const logoSrc = fotoCompetidorProxyUrl(competidor?.academia_logo)
+  if (logoSrc) {
+    return (
+      // eslint-disable-next-line @next/next/no-img-element
+      <img
+        src={logoSrc}
+        alt={competidor.academia || ''}
+        className="llamados-logo"
+        style={{ width: size, height: size }}
+        onError={(e) => { e.currentTarget.style.display = 'none' }}
+      />
+    )
+  }
+  return (
+    <div className="llamados-logo llamados-logo--placeholder" style={{ width: size, height: size }}>
+      {inicial}
+    </div>
+  )
+}
+
 function LadoLlamado({ competidor, color, compact }) {
   const vacio = !competidor?.id_linea
   return (
     <div className={`llamados-lado llamados-lado--${color}${compact ? ' llamados-lado--compact' : ''}`}>
-      {vacio ? <span className="llamados-vacio">Por definir</span> : <span className="llamados-blanco-linea" />}
+      {vacio ? (
+        <span className="llamados-vacio">Por definir</span>
+      ) : (
+        <>
+          <LogoAcademia competidor={competidor} size={compact ? 28 : 44} />
+          <div className="llamados-lado-info">
+            <span className="llamados-dorsal">{competidor.dorsal}</span>
+            <span className="llamados-nombre" title={competidor.nombres}>{competidor.nombres}</span>
+            <span className="llamados-academia" title={competidor.academia}>{competidor.academia}</span>
+          </div>
+        </>
+      )}
     </div>
   )
 }
@@ -83,7 +117,8 @@ function UltimoResultado({ combate }) {
       <div className="llamados-resultado-info">
         <span className="llamados-resultado-cat">{combate.categoria_nombre} · {combate.rondaLabel}</span>
         <span className="llamados-resultado-ganador">
-          {combate.motivo_resultado === 'walkover' ? 'W/O' : ''}
+          {ganador.dorsal} {ganador.nombres}
+          {combate.motivo_resultado === 'walkover' ? ' · W/O' : ''}
         </span>
       </div>
     </div>
