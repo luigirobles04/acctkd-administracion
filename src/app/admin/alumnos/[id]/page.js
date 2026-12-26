@@ -1,5 +1,5 @@
 'use client'
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useState } from 'react'
 import { useParams, useRouter } from 'next/navigation'
 import AdminLayout from '@/components/layout/AdminLayout'
 import AlumnoFormSheet from '@/components/alumnos/AlumnoFormSheet'
@@ -204,10 +204,7 @@ export default function AlumnoDetallePage() {
     ? asistencia.porcentaje
     : 0
 
-  const pagosDisciplina = useMemo(
-    () => (pagos || []).filter((p) => pagoEsDeDisciplina(p, disciplina.codigo, catalogos.planes)),
-    [pagos, disciplina.codigo, catalogos.planes],
-  )
+  const pagosDisciplina = (pagos || []).filter((p) => pagoEsDeDisciplina(p, disciplina.codigo, catalogos.planes))
   const matriculaActiva = alumno ? matriculaDeDisciplina(alumno, disciplina.codigo) : null
   const inscritoEnDisciplina = alumno
     ? disciplina.codigo === 'taekwondo'
@@ -605,7 +602,13 @@ export default function AlumnoDetallePage() {
         {tab === 'pagos' && (
           <>
           {inscritoEnDisciplina ? (
-            <PensionAlumnoEditor key={`${alumno.id_alumno}-${disciplina.codigo}-${alumno.monto_mensualidad ?? 'plan'}`} alumno={alumno} onSaved={() => cargar()} />
+            <PensionAlumnoEditor
+              key={`${alumno.id_alumno}-${disciplina.codigo}-${alumno.monto_mensualidad ?? 'plan'}`}
+              alumno={alumno}
+              disciplinaCodigo={disciplina.codigo}
+              disciplinaNombre={disciplina.nombre}
+              onSaved={() => cargar()}
+            />
           ) : (
             <div className="academy-card" style={{ marginBottom: 14, padding: 14, fontSize: 13, color: 'var(--label2)' }}>
               Los cobros de {disciplina.nombre} solo se muestran si el alumno está inscrito en esa disciplina.

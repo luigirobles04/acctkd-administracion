@@ -15,7 +15,7 @@ import {
 import { listarMensualidadesProximasAVencer, DIAS_VENCE_MENSUALIDAD_PRONTO, clasificarCuotaMensualidadVisual, esMensualidadPago } from '@/lib/services/pagoAlerts.service'
 import { SkeletonList } from '@/components/ui/Skeleton'
 import AlumnoAvatar from '@/components/alumnos/AlumnoAvatar'
-import { montoPensionAlumno, tienePensionEspecial } from '@/lib/academia/pension'
+import { montoPensionAlumno, tienePensionPropiaEnDisciplina } from '@/lib/academia/pension'
 import { actualizarMontoPlan, listarAlumnos, listarPlanes } from '@/lib/services/alumno.service'
 import { useDisciplina } from '@/lib/academia/useDisciplina'
 import {
@@ -614,9 +614,10 @@ export default function PagosPage() {
       <div style={{ maxWidth: 1180, margin: '0 auto' }}>
         {planesDisciplina.length ? (
           <div className="academy-card" style={{ marginBottom: 14 }}>
-            <p style={{ fontSize: 14, fontWeight: 700, marginBottom: 4 }}>Precios de {disciplina.nombre}</p>
-            <p style={{ fontSize: 12, color: 'var(--academy-muted, var(--label3))', marginBottom: 10 }}>
-              Si cambias un plan, se actualizan las pensiones pendientes de los alumnos que usan ese precio.
+            <p style={{ fontSize: 14, fontWeight: 700, marginBottom: 4 }}>Referencia de planes · {disciplina.nombre}</p>
+            <p style={{ fontSize: 12, color: 'var(--academy-muted, var(--label3))', marginBottom: 10, lineHeight: 1.45 }}>
+              Precio por defecto del catálogo. Cada alumno puede pagar otro monto según horario o días — ajústalo en su ficha.
+              Al cambiar aquí solo se actualizan cuotas <strong>pendientes</strong> de quienes no tienen pensión propia.
             </p>
             {planesDisciplina.map((p) => (
               <div key={p.id_plan} style={{ display: 'flex', gap: 8, alignItems: 'center', marginBottom: 8, flexWrap: 'wrap' }}>
@@ -1322,7 +1323,7 @@ export default function PagosPage() {
                     <li>
                       Estado <strong>Pagado</strong>
                     </li>
-                    <li>Monto sugerido = pensión del alumno o precio del plan (editable)</li>
+                    <li>Monto sugerido según horario/alumno (siempre editable antes de guardar)</li>
                   </ul>
                 </div>
 
@@ -1346,7 +1347,7 @@ export default function PagosPage() {
                     <div style={{ padding: '6px 16px 12px', fontSize: 12, color: 'var(--label3)' }}>
                       {disciplina.nombre} · sugerido{' '}
                       <strong>{formatMoney(disciplina.principal ? (montoDisciplina(alumSel, 'taekwondo') || montoPensionAlumno(alumSel)) : montoDisciplina(alumSel, disciplina.codigo))}</strong>
-                      {tienePensionEspecial(alumSel) ? ' · pensión especial' : ''}
+                      {tienePensionPropiaEnDisciplina(alumSel, disciplina.codigo) ? ' · monto acordado' : ' · referencia plan/horario'}
                     </div>
                   ) : null}
                 </PagoFormSection>

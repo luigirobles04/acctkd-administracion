@@ -27,6 +27,20 @@ export function tienePensionEspecial(alumno) {
   return custom != null && custom !== '' && Number.isFinite(Number(custom)) && Number(custom) > 0
 }
 
+/** Monto acordado en la matrícula (horario / días), no el precio referencia del plan. */
+export function tienePensionPropiaEnMatricula(matricula) {
+  const custom = matricula?.monto_mensualidad
+  return custom != null && custom !== '' && Number.isFinite(Number(custom)) && Number(custom) > 0
+}
+
+export function tienePensionPropiaEnDisciplina(alumno, codigoDisciplina) {
+  const mats = talleresActivos(alumno)
+  const m = mats.find((x) => x.programa?.codigo === codigoDisciplina)
+  if (m) return tienePensionPropiaEnMatricula(m)
+  if (codigoDisciplina === 'taekwondo') return tienePensionEspecial(alumno)
+  return false
+}
+
 export function talleresActivos(alumno) {
   return (alumno?.matriculas || alumno?.matricula || []).filter((m) => m && m.activo !== false)
 }

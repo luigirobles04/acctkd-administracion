@@ -1,6 +1,7 @@
 import { getSupabase } from '@/lib/supabase'
 import { esMensualidadPago } from '@/lib/services/pagoAlerts.service'
 import { montoPensionAlumno } from '@/lib/academia/pension'
+import { montoDisciplina } from '@/lib/academia/disciplina'
 
 /** Cliente válido para esta capa */
 const sb = () => getSupabase()
@@ -370,15 +371,19 @@ export async function listarGrados() {
   return data || []
 }
 
-async function actualizarMensualidadesPendientes(idsAlumno, monto) {
+async function actualizarMensualidadesPendientes(idsAlumno, monto, { idPlan = null } = {}) {
   if (!idsAlumno?.length) return 0
   const { data, error } = await sb()
     .from('pago')
-    .select('id_pago, concepto, estado, concepto_pago(codigo)')
+    .select('id_pago, id_plan, concepto, estado, concepto_pago(codigo)')
     .in('id_alumno', idsAlumno)
-    .in('estado', ['pendiente', 'vencido'])
+    .in('estado', ['pendiente', 'vencido', 'parcial'])
   if (error) throw error
-  const ids = (data || []).filter(esMensualidadPago).map((p) => p.id_pago)
+  let filas = (data || []).filter(esMensualidadPago)
+  if (idPlan != null) {
+    filas = filas.filter((p) => Number(p.id_plan) === Number(idPlan))
+  }
+  const ids = filas.map((p) => p.id_pago)
   if (!ids.length) return 0
   const { error: errUp } = await sb().from('pago').update({ monto }).in('id_pago', ids)
   if (errUp) throw errUp
@@ -386,26 +391,43 @@ async function actualizarMensualidadesPendientes(idsAlumno, monto) {
 }
 
 export async function guardarPensionAlumno(idAlumno, monto) {
+  return guardarPensionDisciplina(idAlumno, 'taekwondo', monto)
+}
+
+/** Pensión de esta disciplina: por horario y alumno (matrícula), no el precio fijo del plan. */
+export async function guardarPensionDisciplina(idAlumno, codigoDisciplina, monto) {
   const valor = monto == null || monto === '' ? null : Number(monto)
   if (valor != null && (!Number.isFinite(valor) || valor <= 0)) {
     throw new Error('Indica un monto de pensión válido.')
   }
-  try {
-    await actualizarAlumno(idAlumno, { monto_mensualidad: valor })
-  } catch (err) {
-    const msg = String(err?.message || err || '')
-    if (/monto_mensualidad/i.test(msg)) {
-      throw new Error('Falta activar la pensión personalizada en la base de datos.')
-    }
-    throw err
-  }
   const alumno = await obtenerAlumno(idAlumno)
-  const tkd = (alumno.matriculas || []).find((m) => m.activo !== false && m.programa?.codigo === 'taekwondo')
-  if (tkd?.id_matricula) {
-    await sb().from('matricula').update({ monto_mensualidad: valor }).eq('id_matricula', tkd.id_matricula)
+  const mat = (alumno.matriculas || []).find(
+    (m) => m.activo !== false && m.programa?.codigo === codigoDisciplina,
+  )
+  let idPlanSync = mat?.id_plan || alumno.id_plan || null
+
+  if (mat?.id_matricula) {
+    const { error } = await sb().from('matricula').update({ monto_mensualidad: valor }).eq('id_matricula', mat.id_matricula)
+    if (error) throw error
+  } else if (codigoDisciplina === 'taekwondo') {
+    try {
+      await actualizarAlumno(idAlumno, { monto_mensualidad: valor })
+    } catch (err) {
+      const msg = String(err?.message || err || '')
+      if (/monto_mensualidad/i.test(msg)) {
+        throw new Error('Falta activar la pensión personalizada en la base de datos.')
+      }
+      throw err
+    }
+  } else {
+    throw new Error('Inscribe al alumno en esta disciplina antes de fijar la pensión.')
   }
+
   const actualizado = await obtenerAlumno(idAlumno)
-  await actualizarMensualidadesPendientes([Number(idAlumno)], montoPensionAlumno(actualizado))
+  const cobrar = montoDisciplina(actualizado, codigoDisciplina) || (codigoDisciplina === 'taekwondo' ? montoPensionAlumno(actualizado) : 0)
+  if (cobrar > 0) {
+    await actualizarMensualidadesPendientes([Number(idAlumno)], cobrar, { idPlan: idPlanSync })
+  }
   return actualizado
 }
 

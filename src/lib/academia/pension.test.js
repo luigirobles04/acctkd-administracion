@@ -7,6 +7,15 @@ describe('pension helpers', () => {
     expect(tienePensionEspecial({ plan: { monto: 130 } })).toBe(false)
   })
 
+  it('detecta pensión propia por disciplina en matrícula', () => {
+    const { tienePensionPropiaEnDisciplina } = require('./pension')
+    const alumno = {
+      matriculas: [{ activo: true, monto_mensualidad: 95, programa: { codigo: 'mma' } }],
+    }
+    expect(tienePensionPropiaEnDisciplina(alumno, 'mma')).toBe(true)
+    expect(tienePensionPropiaEnDisciplina(alumno, 'ballet')).toBe(false)
+  })
+
   it('prioriza la pensión personalizada', () => {
     const alumno = { monto_mensualidad: 80, plan: { monto: 130 } }
     expect(montoPensionAlumno(alumno)).toBe(80)
