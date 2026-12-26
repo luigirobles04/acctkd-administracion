@@ -4,21 +4,56 @@ import {
   crearAlumno,
   actualizarAlumno,
   guardarApoderadoParaAlumno,
-  guardarPensionAlumno,
 } from '@/lib/services/alumno.service'
 import AlumnoFotoEditor from '@/components/alumnos/AlumnoFotoEditor'
 import CinturonPicker from '@/components/alumnos/CinturonPicker'
 import { subirFotoAlumno } from '@/lib/academia/foto-alumno-client'
 import { etiquetaDias, rangoHorario } from '@/lib/academia/horario'
-import { inscribirEnPrograma } from '@/lib/services/programa.service'
+import { inscribirEnPrograma, retirarDePrograma } from '@/lib/services/programa.service'
 import { leerDisciplinaActiva } from '@/lib/academia/disciplina'
 
 const TABS = [
-  { id: 'alumno',    label: 'Alumno',    icon: 'person' },
-  { id: 'academico', label: 'Académico', icon: 'school' },
-  { id: 'apoderado', label: 'Apoderado', icon: 'family_restroom' },
-  { id: 'medico',    label: 'Médico',    icon: 'medical_information' },
+  { id: 'alumno',       label: 'Alumno',       icon: 'person' },
+  { id: 'disciplinas',  label: 'Disciplinas',  icon: 'sports_martial_arts' },
+  { id: 'academico',    label: 'Académico',    icon: 'school' },
+  { id: 'apoderado',    label: 'Apoderado',    icon: 'family_restroom' },
+  { id: 'medico',       label: 'Médico',       icon: 'medical_information' },
 ]
+
+function filasInscripcionIniciales(alumnoExistente, programas) {
+  const activas = (alumnoExistente?.matriculas || []).filter((m) => m && m.activo !== false)
+  if (activas.length) {
+    return activas.map((m, i) => ({
+      key: `m-${m.id_matricula ?? i}`,
+      id_programa: String(m.id_programa || ''),
+      id_plan: m.id_plan != null ? String(m.id_plan) : '',
+      id_turno: m.id_turno != null ? String(m.id_turno) : '',
+      monto: m.monto_mensualidad != null && m.monto_mensualidad !== '' ? String(m.monto_mensualidad) : '',
+    }))
+  }
+  const codigo = typeof window !== 'undefined' ? leerDisciplinaActiva() : 'taekwondo'
+  const prog =
+    programas.find((p) => p.codigo === codigo)
+    || programas.find((p) => p.codigo === 'taekwondo')
+    || programas[0]
+  if (alumnoExistente && (alumnoExistente.id_plan || alumnoExistente.id_turno)) {
+    return [{
+      key: 'legacy',
+      id_programa: String(
+        alumnoExistente.turno?.id_programa || alumnoExistente.plan?.id_programa || prog?.id_programa || '',
+      ),
+      id_plan: alumnoExistente.id_plan != null ? String(alumnoExistente.id_plan) : '',
+      id_turno: alumnoExistente.id_turno != null ? String(alumnoExistente.id_turno) : '',
+      monto:
+        alumnoExistente.monto_mensualidad != null && alumnoExistente.monto_mensualidad !== ''
+          ? String(alumnoExistente.monto_mensualidad)
+          : '',
+    }]
+  }
+  return prog
+    ? [{ key: 'new-0', id_programa: String(prog.id_programa), id_plan: '', id_turno: '', monto: '' }]
+    : []
+}
 
 const SEXO = [{ v: 'M', l: 'Masculino' }, { v: 'F', l: 'Femenino' }]
 const TIPO_SANGRE = ['O+','O-','A+','A-','B+','B-','AB+','AB-']
@@ -37,6 +72,7 @@ export default function AlumnoFormSheet({
   const [fotoAlumno, setFotoAlumno] = useState(alumnoExistente?.foto_url || null)
   const [fotoPendiente, setFotoPendiente] = useState(null)
   const [fotoPreview, setFotoPreview] = useState(null)
+  const [inscripciones, setInscripciones] = useState(() => filasInscripcionIniciales(alumnoExistente, programas))
 
   const [form, setForm] = useState(() => ({
     // Alumno
@@ -51,10 +87,6 @@ export default function AlumnoFormSheet({
     estado: alumnoExistente?.estado || 'activo',
     fecha_ingreso: alumnoExistente?.fecha_ingreso || new Date().toISOString().slice(0, 10),
     // Académico
-    id_programa: alumnoExistente?.turno?.id_programa || alumnoExistente?.plan?.id_programa || programas.find((p) => p.codigo === (typeof window !== 'undefined' ? leerDisciplinaActiva() : 'taekwondo'))?.id_programa || '',
-    id_plan: alumnoExistente?.id_plan || '',
-    monto_mensualidad: alumnoExistente?.monto_mensualidad ?? '',
-    id_turno: alumnoExistente?.id_turno || '',
     id_grado_actual: alumnoExistente?.id_grado_actual || '',
     // Apoderado
     apo_nombres: alumnoExistente?.apoderado?.nombres || '',
@@ -87,11 +119,50 @@ export default function AlumnoFormSheet({
   }, [editando, grados, form.estado])
 
   useEffect(() => {
-    if (editando || form.id_programa || !programas.length) return
-    const codigo = leerDisciplinaActiva()
-    const prog = programas.find((p) => p.codigo === codigo) || programas.find((p) => p.codigo === 'taekwondo')
-    if (prog) setForm((p) => ({ ...p, id_programa: prog.id_programa }))
-  }, [editando, form.id_programa, programas])
+    if (editando || inscripciones.length || !programas.length) return
+    setInscripciones(filasInscripcionIniciales(null, programas))
+  }, [editando, inscripciones.length, programas])
+
+  function actualizarInscripcion(key, patch) {
+    setInscripciones((lista) => lista.map((f) => (f.key === key ? { ...f, ...patch } : f)))
+  }
+
+  function agregarDisciplina() {
+    const usados = new Set(inscripciones.map((f) => String(f.id_programa)).filter(Boolean))
+    const libre = programas.find((p) => !usados.has(String(p.id_programa)))
+    if (!libre) return
+    setInscripciones((lista) => [
+      ...lista,
+      {
+        key: `new-${Date.now()}`,
+        id_programa: String(libre.id_programa),
+        id_plan: '',
+        id_turno: '',
+        monto: '',
+      },
+    ])
+  }
+
+  async function quitarDisciplina(fila) {
+    if (inscripciones.length <= 1) {
+      setError('Debe quedar al menos una disciplina o usa estado Retirado.')
+      setTab('disciplinas')
+      return
+    }
+    if (editando && fila.id_programa) {
+      try {
+        await retirarDePrograma(alumnoExistente.id_alumno, Number(fila.id_programa))
+      } catch (err) {
+        setError(err.message || 'No se pudo quitar la disciplina')
+        return
+      }
+    }
+    setInscripciones((lista) => lista.filter((x) => x.key !== fila.key))
+  }
+
+  function programaDeFila(fila) {
+    return programas.find((p) => String(p.id_programa) === String(fila.id_programa))
+  }
 
   async function handleSubmit(e) {
     e?.preventDefault()
@@ -100,8 +171,15 @@ export default function AlumnoFormSheet({
       setTab('alumno'); setError('Nombres y apellidos son obligatorios')
       return
     }
+    const filasValidas = inscripciones.filter((f) => f.id_programa)
+    if (!filasValidas.length && form.estado !== 'retirado') {
+      setTab('disciplinas')
+      setError('Agrega al menos una disciplina (Taekwondo, MMA, etc.).')
+      return
+    }
     setSaving(true)
     try {
+      const filaTkd = filasValidas.find((f) => programaDeFila(f)?.codigo === 'taekwondo')
       const alumno = {
         nombres: form.nombres.trim(),
         apellidos: form.apellidos.trim(),
@@ -113,8 +191,8 @@ export default function AlumnoFormSheet({
         direccion: form.direccion?.trim() || null,
         estado: form.estado || 'prueba',
         fecha_ingreso: form.fecha_ingreso || null,
-        id_plan: form.id_plan || null,
-        id_turno: form.id_turno || null,
+        id_plan: filaTkd?.id_plan || filasValidas[0]?.id_plan || null,
+        id_turno: filaTkd?.id_turno || filasValidas[0]?.id_turno || null,
         id_grado_actual: form.estado === 'prueba' ? null : (form.id_grado_actual ? Number(form.id_grado_actual) : null),
         tipo_sangre: form.tipo_sangre || null,
         alergias: form.alergias?.trim() || null,
@@ -133,32 +211,30 @@ export default function AlumnoFormSheet({
         relacion: form.apo_relacion || null,
       } : null
 
-      const pensionForm = form.monto_mensualidad === '' || form.monto_mensualidad == null
-        ? null
-        : Number(form.monto_mensualidad)
+      const tieneTkd = filasValidas.some((f) => programaDeFila(f)?.usa_grados !== false && programaDeFila(f)?.codigo === 'taekwondo')
+      const usaGradosAlguno = filasValidas.some((f) => programaDeFila(f)?.usa_grados !== false)
+      if (!usaGradosAlguno && !tieneTkd) alumno.id_grado_actual = null
 
-      const programaSel = programas.find((p) => String(p.id_programa) === String(form.id_programa))
-        || programas.find((p) => p.codigo === 'taekwondo')
-      if (programaSel && !programaSel.usa_grados) alumno.id_grado_actual = null
-
-      if (editando) {
-        await actualizarAlumno(alumnoExistente.id_alumno, alumno)
-        if (programaSel) {
+      async function aplicarInscripciones(idAlumno) {
+        for (const fila of filasValidas) {
+          const prog = programaDeFila(fila)
+          if (!prog) continue
+          const monto =
+            fila.monto === '' || fila.monto == null ? null : Number(fila.monto)
           await inscribirEnPrograma({
-            idAlumno: alumnoExistente.id_alumno,
-            idPrograma: programaSel.id_programa,
-            idTurno: alumno.id_turno,
-            idPlan: alumno.id_plan,
-            monto: pensionForm,
+            idAlumno,
+            idPrograma: prog.id_programa,
+            idTurno: fila.id_turno || null,
+            idPlan: fila.id_plan || null,
+            monto,
             estado: alumno.estado,
           })
         }
-        const pensionAnterior = alumnoExistente.monto_mensualidad == null || alumnoExistente.monto_mensualidad === ''
-          ? null
-          : Number(alumnoExistente.monto_mensualidad)
-        if (pensionForm !== pensionAnterior) {
-          await guardarPensionAlumno(alumnoExistente.id_alumno, pensionForm)
-        }
+      }
+
+      if (editando) {
+        await actualizarAlumno(alumnoExistente.id_alumno, alumno)
+        await aplicarInscripciones(alumnoExistente.id_alumno)
         if (apoderado) {
           await guardarApoderadoParaAlumno(
             alumnoExistente.id_alumno,
@@ -168,18 +244,8 @@ export default function AlumnoFormSheet({
         }
       } else {
         const creado = await crearAlumno({ alumno, apoderado })
-        if (programaSel && creado?.id_alumno) {
-          await inscribirEnPrograma({
-            idAlumno: creado.id_alumno,
-            idPrograma: programaSel.id_programa,
-            idTurno: alumno.id_turno,
-            idPlan: alumno.id_plan,
-            monto: pensionForm,
-            estado: alumno.estado,
-          })
-        }
-        if (pensionForm != null && creado?.id_alumno) {
-          await guardarPensionAlumno(creado.id_alumno, pensionForm)
+        if (creado?.id_alumno) {
+          await aplicarInscripciones(creado.id_alumno)
         }
         if (fotoPendiente && creado?.id_alumno) {
           await subirFotoAlumno(creado.id_alumno, fotoPendiente)
@@ -286,48 +352,109 @@ export default function AlumnoFormSheet({
               </>
             )}
 
+            {tab === 'disciplinas' && (
+              <>
+                <p style={{ fontSize: 13, color: 'var(--label2)', lineHeight: 1.5, marginBottom: 14, padding: '0 2px' }}>
+                  Un mismo alumno puede entrenar en <strong>varias disciplinas</strong> (TKD + MMA, etc.).
+                  En cada una elige horario y pensión; pueden ser distintos.
+                </p>
+                {inscripciones.map((fila, idx) => {
+                  const prog = programaDeFila(fila)
+                  const usados = new Set(
+                    inscripciones.filter((x) => x.key !== fila.key).map((x) => String(x.id_programa)),
+                  )
+                  return (
+                    <div key={fila.key} className="ios-form-section" style={{ marginBottom: 14, padding: 12 }}>
+                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 10 }}>
+                        <strong style={{ fontSize: 14 }}>Disciplina {idx + 1}</strong>
+                        {inscripciones.length > 1 ? (
+                          <button type="button" className="ios-chip" onClick={() => quitarDisciplina(fila)}>
+                            Quitar
+                          </button>
+                        ) : null}
+                      </div>
+                      <Row label="Taller">
+                        <select
+                          value={fila.id_programa}
+                          onChange={(e) =>
+                            actualizarInscripcion(fila.key, {
+                              id_programa: e.target.value,
+                              id_plan: '',
+                              id_turno: '',
+                            })
+                          }
+                        >
+                          <option value="">— Elegir —</option>
+                          {programas.map((p) => (
+                            <option
+                              key={p.id_programa}
+                              value={p.id_programa}
+                              disabled={usados.has(String(p.id_programa))}
+                            >
+                              {p.nombre}
+                            </option>
+                          ))}
+                        </select>
+                      </Row>
+                      <Row label="Plan (ref.)">
+                        <select
+                          value={fila.id_plan}
+                          onChange={(e) => actualizarInscripcion(fila.key, { id_plan: e.target.value })}
+                        >
+                          <option value="">— Opcional —</option>
+                          {planes
+                            .filter((p) => !fila.id_programa || String(p.id_programa) === String(fila.id_programa))
+                            .map((p) => (
+                              <option key={p.id_plan} value={p.id_plan}>
+                                {p.nombre} · ref. S/ {Number(p.monto).toFixed(0)}
+                              </option>
+                            ))}
+                        </select>
+                      </Row>
+                      <Row label="Horario">
+                        <select
+                          value={fila.id_turno}
+                          onChange={(e) => actualizarInscripcion(fila.key, { id_turno: e.target.value })}
+                        >
+                          <option value="">— Elegir horario —</option>
+                          {turnos
+                            .filter((t) => !fila.id_programa || String(t.id_programa) === String(fila.id_programa))
+                            .map((t) => (
+                              <option key={t.id_turno} value={t.id_turno}>
+                                {t.nombre} · {etiquetaDias(t.dias_array)} · {rangoHorario(t.hora_inicio, t.hora_fin)}
+                              </option>
+                            ))}
+                        </select>
+                      </Row>
+                      <Row label="Pensión S/">
+                        <input
+                          type="number"
+                          min="1"
+                          step="0.01"
+                          value={fila.monto}
+                          onChange={(e) => actualizarInscripcion(fila.key, { monto: e.target.value })}
+                          placeholder={prog ? 'Según horario / alumno' : 'Monto mensual'}
+                        />
+                      </Row>
+                    </div>
+                  )
+                })}
+                {inscripciones.length < programas.length ? (
+                  <button
+                    type="button"
+                    className="ios-btn ios-btn-ghost"
+                    style={{ width: '100%', height: 42, marginBottom: 8 }}
+                    onClick={agregarDisciplina}
+                  >
+                    + Agregar otra disciplina
+                  </button>
+                ) : null}
+              </>
+            )}
+
             {tab === 'academico' && (
               <>
-                <Section titulo="Plan y turno">
-                  <Row label="Disciplina">
-                    <select value={form.id_programa} disabled={!editando} onChange={e => { set('id_programa', e.target.value); set('id_plan', ''); set('id_turno', '') }}>
-                      <option value="">— Seleccionar —</option>
-                      {programas.map(p => (
-                        <option key={p.id_programa} value={p.id_programa}>{p.nombre}</option>
-                      ))}
-                    </select>
-                  </Row>
-                  <Row label="Plan mensualidad">
-                    <select value={form.id_plan} onChange={e => set('id_plan', e.target.value)}>
-                      <option value="">— Seleccionar —</option>
-                      {planes.filter(p => !form.id_programa || String(p.id_programa) === String(form.id_programa)).map(p => (
-                        <option key={p.id_plan} value={p.id_plan}>{p.nombre} · S/ {Number(p.monto).toFixed(0)}</option>
-                      ))}
-                    </select>
-                  </Row>
-                  <Row label="Pensión S/">
-                    <input
-                      type="number"
-                      min="1"
-                      step="0.01"
-                      value={form.monto_mensualidad}
-                      onChange={e => set('monto_mensualidad', e.target.value)}
-                      placeholder="Vacío = precio del plan"
-                    />
-                  </Row>
-                  <Row label="Turno">
-                    <select value={form.id_turno} onChange={e => set('id_turno', e.target.value)}>
-                      <option value="">— Seleccionar —</option>
-                      {turnos.filter(t => !form.id_programa || String(t.id_programa) === String(form.id_programa)).map(t => (
-                        <option key={t.id_turno} value={t.id_turno}>
-                          {t.nombre} · {etiquetaDias(t.dias_array)} · {rangoHorario(t.hora_inicio, t.hora_fin)}
-                        </option>
-                      ))}
-                    </select>
-                  </Row>
-                </Section>
-
-                {(programas.find(p => String(p.id_programa) === String(form.id_programa))?.usa_grados !== false) && (
+                {(inscripciones.some((f) => programaDeFila(f)?.codigo === 'taekwondo' || programaDeFila(f)?.usa_grados) || inscripciones.length === 0) && (
                 <Section titulo="Cinturón actual">
                   <div style={{ padding: '10px 12px 12px' }}>
                     <p style={{ fontSize: 12, color: 'var(--label3)', marginBottom: 10 }}>
@@ -369,6 +496,9 @@ export default function AlumnoFormSheet({
 
             {tab === 'apoderado' && (
               <Section titulo="Datos del apoderado (opcional si es mayor de edad)">
+                <div style={{ padding: '10px 16px 4px', fontSize: 12, color: 'var(--label3)', lineHeight: 1.45 }}>
+                  El mismo apoderado aplica para todas las disciplinas del alumno. Si el DNI ya existe, se reutiliza el registro.
+                </div>
                 <Row label="Nombres"><input value={form.apo_nombres} onChange={e => set('apo_nombres', e.target.value)} /></Row>
                 <Row label="Apellidos"><input value={form.apo_apellidos} onChange={e => set('apo_apellidos', e.target.value)} /></Row>
                 <Row label="DNI"><input value={form.apo_dni} onChange={e => set('apo_dni', e.target.value)} inputMode="numeric" maxLength={15} /></Row>

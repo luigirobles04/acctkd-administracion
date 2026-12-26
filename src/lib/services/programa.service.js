@@ -140,10 +140,9 @@ export async function inscribirEnPrograma({
 
   const { data: existente, error: errEx } = await sb()
     .from('matricula')
-    .select('id_matricula')
+    .select('id_matricula, activo')
     .eq('id_alumno', idAlumno)
     .eq('id_programa', programaId)
-    .eq('activo', true)
     .maybeSingle()
   if (errEx) throw errEx
 
