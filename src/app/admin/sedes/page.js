@@ -2,6 +2,9 @@
 import { useEffect, useState } from 'react'
 import AdminLayout from '@/components/layout/AdminLayout'
 import { supabase } from '@/lib/supabase'
+import { SkeletonList } from '@/components/ui/Skeleton'
+import ModuleIcon from '@/components/ui/ModuleIcon'
+import { Building2 } from 'lucide-react'
 
 export default function SedesPage() {
   const [sedes, setSedes] = useState([])
@@ -19,25 +22,23 @@ export default function SedesPage() {
       <div className="max-w-4xl mx-auto">
         <div className="grid md:grid-cols-2 gap-4">
           {loading ? (
-            <div className="tkd-card p-10 text-center col-span-2">
-              <div className="w-8 h-8 border-2 border-red-600 border-t-transparent rounded-full animate-spin mx-auto" />
+            <div className="col-span-2 academy-card">
+              <SkeletonList rows={3} />
             </div>
           ) : sedes.map(s => (
-            <div key={s.id_sede} className="tkd-card p-5">
+            <div key={s.id_sede} className="academy-card">
               <div className="flex items-center gap-3 mb-3">
-                <div className="w-10 h-10 rounded-xl flex items-center justify-center" style={{ background: 'var(--red)15' }}>
-                  <span className="material-symbols-rounded" style={{ color: 'var(--red)' }}>location_on</span>
-                </div>
+                <ModuleIcon icon={Building2} bg="#e0e7ff" fg="#4f46e5" size={40} />
                 <div>
-                  <h3 className="font-bold text-gray-900">{s.nombre}</h3>
+                  <h3 className="font-bold" style={{ color: 'var(--academy-text, #0f172a)' }}>{s.nombre}</h3>
                   <span className={`badge ${s.activo ? 'badge-green' : 'badge-gray'}`}>
                     {s.activo ? 'Activa' : 'Inactiva'}
                   </span>
                 </div>
               </div>
-              <p className="text-sm text-gray-600">{s.direccion || '—'}</p>
-              <p className="text-sm text-gray-500">{s.distrito}</p>
-              {s.telefono && <p className="text-sm text-gray-500 mt-1">Tel: {s.telefono}</p>}
+              <p className="text-sm" style={{ color: 'var(--academy-muted, #64748b)' }}>{s.direccion || '—'}</p>
+              <p className="text-sm" style={{ color: 'var(--academy-muted, #64748b)' }}>{s.distrito}</p>
+              {s.telefono && <p className="text-sm mt-1" style={{ color: 'var(--academy-muted, #64748b)' }}>Tel: {s.telefono}</p>}
             </div>
           ))}
         </div>

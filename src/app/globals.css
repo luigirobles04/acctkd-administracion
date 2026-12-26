@@ -1,5 +1,6 @@
 @import "tailwindcss";
 @import "./app-theme.css";
+@import "./academy-admin.css";
 
 /* ── SF Pro / iOS Typography ──────────────────────────────────────
    La fuente Inter se carga desde src/app/layout.js con <link>,
@@ -441,6 +442,13 @@ button.ios-card:active {
 .ios-data-row > * { min-width: 0; }
 .ios-data-row p,
 .ios-data-row span { overflow: hidden; text-overflow: ellipsis; }
+.ios-data-row .academy-cinturon-badge,
+.ios-data-row .academy-cinturon-badge span,
+.ios-data-row .academy-belt-inline,
+.ios-data-row .academy-belt-inline span {
+  overflow: visible;
+  text-overflow: unset;
+}
 .ios-data-row:last-child { border-bottom: none; }
 .ios-data-row:hover { background: rgba(60,60,67,0.04); }
 .ios-data-row:active { background: rgba(60,60,67,0.07); }
@@ -455,6 +463,17 @@ button.ios-card:active {
   flex-shrink: 0;
   letter-spacing: -0.2px;
   box-shadow: 0 1px 3px rgba(229,57,53,0.25);
+  overflow: hidden;
+}
+.ios-avatar.has-foto {
+  background: #e5e5ea;
+  padding: 0;
+}
+.ios-avatar img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
 }
 .ios-avatar-lg { width: 56px; height: 56px; font-size: 17px; }
 .ios-avatar-sm { width: 32px; height: 32px; font-size: 11px; }

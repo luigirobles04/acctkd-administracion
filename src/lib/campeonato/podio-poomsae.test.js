@@ -66,6 +66,16 @@ describe('calcularPodioPoomsaeCategoria', () => {
     expect(r.podio.bronce).toEqual([])
   })
 
+  it('dos terceros con el mismo puntaje son ambos bronce; el cuarto no', () => {
+    const r = calcularPodioPoomsaeCategoria({
+      participantes: [p(1, 9), p(2, 8), p(3, 7), p(4, 7), p(5, 6)],
+    })
+    expect(r.estado).toBe('completo')
+    expect(r.podio.oro.id_linea).toBe(1)
+    expect(r.podio.plata.id_linea).toBe(2)
+    expect(r.podio.bronce.map((b) => b.id_linea)).toEqual([3, 4])
+  })
+
   it('participante con puntaje 0 calificado cuenta en el ranking', () => {
     const r = calcularPodioPoomsaeCategoria({ participantes: [p(1, 0), p(2, 5)] })
     expect(r.estado).toBe('completo')

@@ -71,35 +71,67 @@ export async function listarAsistenciaDeTurno({ idTurno, fecha }) {
 
   const { data: alumnos, error: errAl } = await supabase
     .from('alumno')
-    .select('id_alumno, codigo_alumno, nombres, apellidos, sexo, grado:id_grado_actual(nombre, color_cinturon)')
+    .select('id_alumno, codigo_alumno, nombres, apellidos, sexo, foto_url, estado, grado:id_grado_actual(nombre, color_cinturon)')
     .eq('id_turno', idTurno)
     .in('estado', ['activo', 'prueba'])
     .order('apellidos', { ascending: true })
   if (errAl) throw errAl
 
-  if (!alumnos || alumnos.length === 0) {
-    return { clase, filas: [] }
-  }
-
-  const ids = alumnos.map(a => a.id_alumno)
   const { data: marcas, error: errMar } = await supabase
     .from('asistencia_alumno')
     .select('id, id_alumno, presente, justificado, observacion')
     .eq('id_clase', clase.id_clase)
-    .in('id_alumno', ids)
   if (errMar) throw errMar
 
+  const idsTurno = new Set((alumnos || []).map((a) => a.id_alumno))
+  const idsExtra = [...new Set((marcas || []).map((m) => m.id_alumno).filter((id) => id && !idsTurno.has(id)))]
+  let extras = []
+  if (idsExtra.length) {
+    const { data: extraRows, error: errEx } = await supabase
+      .from('alumno')
+      .select('id_alumno, codigo_alumno, nombres, apellidos, sexo, foto_url, id_turno, grado:id_grado_actual(nombre, color_cinturon)')
+      .in('id_alumno', idsExtra)
+    if (errEx) throw errEx
+    extras = extraRows || []
+  }
+
+  const lista = [...(alumnos || []), ...extras].sort((a, b) =>
+    String(a.apellidos || '').localeCompare(String(b.apellidos || ''), 'es'),
+  )
   const mapa = new Map((marcas || []).map(m => [m.id_alumno, m]))
-  const filas = alumnos.map(a => {
+  const filas = lista.map(a => {
     const row = mapa.get(a.id_alumno)
+    const visita = !idsTurno.has(a.id_alumno)
     return {
       alumno: a,
       estado: rowToEstado(row),
       observacion: row?.observacion || '',
       id_registro: row?.id || null,
+      visita,
     }
   })
   return { clase, filas }
+}
+
+export async function buscarAlumnosParaAsistencia(term) {
+  const supabase = getSupabase()
+  const q = String(term || '').trim()
+  if (q.length < 2) return []
+  const { data, error } = await supabase
+    .from('alumno')
+    .select('id_alumno, codigo_alumno, nombres, apellidos, dni, foto_url, id_turno, estado, grado:id_grado_actual(nombre, color_cinturon), turno:id_turno(nombre)')
+    .in('estado', ['activo', 'prueba'])
+    .order('apellidos', { ascending: true })
+    .limit(400)
+  if (error) throw error
+  const needle = q.toLowerCase()
+  return (data || []).filter((a) =>
+    [a.nombres, a.apellidos, a.dni, a.codigo_alumno]
+      .filter(Boolean)
+      .join(' ')
+      .toLowerCase()
+      .includes(needle),
+  ).slice(0, 12)
 }
 
 // Marca una sola asistencia (upsert) para el alumno en la clase.
@@ -117,6 +149,16 @@ export async function marcarAsistencia({ idClase, idAlumno, estado }) {
     .single()
   if (error) throw error
   return data
+}
+
+export async function quitarAsistencia({ idClase, idAlumno }) {
+  const supabase = getSupabase()
+  const { error } = await supabase
+    .from('asistencia_alumno')
+    .delete()
+    .eq('id_clase', idClase)
+    .eq('id_alumno', idAlumno)
+  if (error) throw error
 }
 
 // Marca todos los alumnos del turno como presentes (atajo "Todos presentes").
@@ -300,7 +342,7 @@ export async function listarAsistenciaRangoTurno({ idTurno, fechaDesde, fechaHas
 
   const { data: alumnos, error: errAl } = await supabase
     .from('alumno')
-    .select('id_alumno, codigo_alumno, nombres, apellidos, sexo, grado:id_grado_actual(nombre, color_cinturon)')
+    .select('id_alumno, codigo_alumno, nombres, apellidos, sexo, foto_url, grado:id_grado_actual(nombre, color_cinturon)')
     .eq('id_turno', idTurno)
     .in('estado', ['activo', 'prueba'])
     .order('apellidos', { ascending: true })

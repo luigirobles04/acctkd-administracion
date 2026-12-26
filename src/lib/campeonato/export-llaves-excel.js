@@ -11,7 +11,8 @@ const FILL = {
   green: { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFDCfce7' } },
 }
 
-const BORDER = { style: 'thin', color: { argb: 'FF000000' } }
+const BORDER = { style: 'medium', color: { argb: 'FF111111' } }
+const BOX = { style: 'thin', color: { argb: 'FF9CA3AF' } }
 
 function safeMerge(ws, r1, c1, r2, c2) {
   try {
@@ -28,8 +29,10 @@ function applyCell(ws, r, c, spec) {
 
   if (spec.v != null) cell.value = spec.v
 
-  if (spec.chung || spec.hong) {
-    cell.font = { bold: true, size: 10, color: { argb: 'FF000000' }, italic: spec.italic }
+  if (spec.chung) {
+    cell.font = { bold: true, size: 10, color: { argb: 'FF1D4ED8' }, italic: spec.italic }
+  } else if (spec.hong) {
+    cell.font = { bold: true, size: 10, color: { argb: 'FFDC2626' }, italic: spec.italic }
   } else if (spec.bold) {
     cell.font = { ...(cell.font || {}), bold: true, size: spec.small ? 9 : 10, italic: spec.italic }
   } else if (spec.small) {
@@ -43,15 +46,28 @@ function applyCell(ws, r, c, spec) {
     cell.alignment = { horizontal: 'center', vertical: 'middle', wrapText: false }
   } else if (spec.align) {
     cell.alignment = { horizontal: spec.align, vertical: 'middle', wrapText: false }
+  } else {
+    cell.alignment = { horizontal: 'left', vertical: 'middle', wrapText: Boolean(spec.chung || spec.hong) }
   }
 
-  if (spec.border) {
+  const bracket = spec.border
+    ? {
+        top: spec.border.top ? BORDER : undefined,
+        bottom: spec.border.bottom ? BORDER : undefined,
+        left: spec.border.left ? BORDER : undefined,
+        right: spec.border.right ? BORDER : undefined,
+      }
+    : {}
+
+  if (spec.chung || spec.hong) {
     cell.border = {
-      top: spec.border.top ? BORDER : undefined,
-      bottom: spec.border.bottom ? BORDER : undefined,
-      left: spec.border.left ? BORDER : undefined,
-      right: spec.border.right ? BORDER : undefined,
+      top: BOX,
+      bottom: bracket.bottom || BOX,
+      left: BOX,
+      right: bracket.right || BOX,
     }
+  } else if (spec.border) {
+    cell.border = bracket
   }
 }
 
@@ -76,9 +92,41 @@ function writeRoundHeaders(ws, layout, row) {
   })
 }
 
-function writeCategoriaCnu(ws, cat, startRow) {
-  const layout = layoutCnuBracket(cat.porRonda, { cancha: cat.cancha })
+function rowTieneContenido(layout, r) {
+  for (let c = 0; c < layout.cols; c++) {
+    const v = layout.cells.get(`${r},${c}`)?.v
+    if (v != null && String(v).trim() !== '') return true
+  }
+  return false
+}
+
+function rowTieneBorde(layout, r) {
+  for (let c = 0; c < layout.cols; c++) {
+    const b = layout.cells.get(`${r},${c}`)?.border
+    if (b && (b.top || b.bottom || b.left || b.right)) return true
+  }
+  return false
+}
+
+function anchosLlave(pdfLike) {
+  const cols = [{ width: 5 }, { width: pdfLike ? 48 : 28 }, { width: pdfLike ? 3 : 16 }]
+  for (let i = 0; i < 10; i++) cols.push({ width: pdfLike ? (i % 2 === 0 ? 13 : 5.5) : i % 2 === 0 ? 3 : 10 })
+  return cols
+}
+
+function writeCategoriaCnu(ws, cat, startRow, layoutOpts = {}) {
+  const layout = layoutCnuBracket(cat.porRonda, {
+    cancha: cat.cancha,
+    inscritos: cat.inscritos,
+    ...layoutOpts,
+  })
   if (!layout) return startRow
+
+  const pdfLike = Boolean(layoutOpts.pdfLike)
+  const rowH = pdfLike ? 16 : 18
+  const rowHArm = pdfLike ? 11 : 8
+  const rowHEmpty = pdfLike ? 4 : 6
+  const gapAfter = pdfLike ? 2 : 3
 
   const mergeEnd = Math.max(10, layout.cols)
   safeMerge(ws, startRow, 2, startRow, mergeEnd)
@@ -93,7 +141,9 @@ function writeCategoriaCnu(ws, cat, startRow) {
 
   let row = startRow + 2
   for (let r = 0; r < layout.rows; r++) {
-    ws.getRow(row + r).height = 18
+    const hasContent = rowTieneContenido(layout, r)
+    const hasArm = rowTieneBorde(layout, r)
+    ws.getRow(row + r).height = hasContent ? rowH : hasArm ? rowHArm : rowHEmpty
     for (let c = 0; c < layout.cols; c++) {
       const spec = layout.cells.get(`${r},${c}`)
       applyCell(ws, row + r, c + 1, spec || {})
@@ -112,7 +162,7 @@ function writeCategoriaCnu(ws, cat, startRow) {
     merged.alignment = { vertical: 'middle', wrapText: false }
   }
 
-  return row + layout.rows + 3
+  return row + layout.rows + gapAfter
 }
 
 function addResumenSheet(wb, camp, resumen) {
@@ -146,7 +196,7 @@ function addResumenSheet(wb, camp, resumen) {
   ws.columns = [{ width: 36 }, { width: 14 }, { width: 10 }, { width: 10 }, { width: 10 }, { width: 12 }, { width: 8 }]
 }
 
-function addAreaSheet(wb, camp, areaNum, categorias) {
+function addAreaSheet(wb, camp, areaNum, categorias, layoutOpts = {}) {
   const ws = wb.addWorksheet(`AREA ${areaNum}`)
   ws.views = [{ showGridLines: false, state: 'normal' }]
 
@@ -157,40 +207,38 @@ function addAreaSheet(wb, camp, areaNum, categorias) {
   h.font = { bold: true, size: 14 }
   h.alignment = { vertical: 'middle' }
 
+  ws.pageSetup = {
+    orientation: 'landscape',
+    fitToPage: true,
+    fitToWidth: 1,
+    fitToHeight: 0,
+    paperSize: 9,
+    horizontalCentered: true,
+  }
+  ws.pageSetup.fitToHeight = 0
+
   let row = 3
   for (const cat of categorias) {
-    row = writeCategoriaCnu(ws, cat, row)
+    row = writeCategoriaCnu(ws, cat, row, layoutOpts)
   }
 
-  ws.columns = [
-    { width: 4 },
-    { width: 28 },
-    { width: 18 },
-    { width: 3 },
-    { width: 3 },
-    { width: 10 },
-    { width: 3 },
-    { width: 10 },
-    { width: 3 },
-    { width: 10 },
-    { width: 3 },
-    { width: 10 },
-    { width: 3 },
-    { width: 10 },
-  ]
+  anchosLlave(Boolean(layoutOpts.pdfLike)).forEach((col, i) => {
+    ws.getColumn(i + 1).width = col.width
+  })
 }
 
 /** Genera buffer xlsx en servidor (ExcelJS no corre bien en browser) */
-export async function buildLlavesExcelBuffer(data) {
+export async function buildLlavesExcelBuffer(data, opts = {}) {
   const camp = data.campeonato?.nombre || 'Campeonato'
   const areas = agruparPorArea(data.categorias, data.inscritosPorCat || {})
   const wb = new ExcelJS.Workbook()
+  const layoutOpts = opts.pdfLike ? { pdfLike: true } : opts.compact ? { rowsPerMatch: 2 } : {}
 
   addResumenSheet(wb, camp, data.resumen)
   for (const n of [1, 2, 3]) {
     const cats = areas[n]
     if (!cats.length) continue
-    addAreaSheet(wb, camp, n, cats)
+    addAreaSheet(wb, camp, n, cats, layoutOpts)
   }
 
   return wb.xlsx.writeBuffer()

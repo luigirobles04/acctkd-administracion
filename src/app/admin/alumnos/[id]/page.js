@@ -10,12 +10,17 @@ import {
 import { supabase } from '@/lib/supabase'
 import { resumenAsistenciaAlumno, ESTADOS } from '@/lib/services/asistencia.service'
 import {
-  iniciales, edadDesde, formatFecha, formatMoney, formatTelefono, waLink,
+  edadDesde, formatFecha, formatMoney, formatTelefono, waLink,
   labelConceptoPago,
   etiquetaMetodoVisible,
   gradoHistorialLabel,
   gradoHistorialColor,
 } from '@/lib/utils/format'
+import CinturonBadge from '@/components/ui/CinturonBadge'
+import { SkeletonList } from '@/components/ui/Skeleton'
+import AlumnoFotoEditor from '@/components/alumnos/AlumnoFotoEditor'
+import PensionAlumnoEditor from '@/components/alumnos/PensionAlumnoEditor'
+import { montoPensionAlumno } from '@/lib/academia/pension'
 
 export default function AlumnoDetallePage() {
   const { id } = useParams()
@@ -171,15 +176,7 @@ export default function AlumnoDetallePage() {
     return (
       <AdminLayout title="Cargando..."
         actions={<button onClick={() => router.back()} className="ios-btn ios-btn-ghost" style={{ height: 36, fontSize: 13 }}>Volver</button>}>
-        <div className="ios-empty">
-          <div style={{
-            width: 28, height: 28, borderRadius: '50%',
-            border: '2.5px solid var(--red)', borderTopColor: 'transparent',
-            margin: '0 auto 10px', animation: 'spin 0.8s linear infinite',
-          }} />
-          Cargando ficha del alumno...
-        </div>
-        <style jsx>{`@keyframes spin { to { transform: rotate(360deg); } }`}</style>
+        <SkeletonList rows={6} />
       </AdminLayout>
     )
   }
@@ -234,20 +231,19 @@ export default function AlumnoDetallePage() {
         )}
         {/* Header con avatar */}
         <div className="ios-card-flat" style={{ padding: 20, marginBottom: 16 }}>
-          <div className="flex flex-col sm:flex-row items-start sm:items-center gap-4">
-            <div className="ios-avatar ios-avatar-lg">{iniciales(alumno.nombres, alumno.apellidos)}</div>
+          <div className="flex flex-col sm:flex-row items-start gap-4">
+            <AlumnoFotoEditor
+              alumno={alumno}
+              compact
+              onChanged={(fotoUrl) => setAlumno((prev) => prev ? { ...prev, foto_url: fotoUrl } : prev)}
+            />
             <div style={{ flex: 1, minWidth: 0 }}>
               <h2 style={{ fontSize: 24, fontWeight: 700, letterSpacing: -0.5, lineHeight: 1.1 }}>
                 {alumno.nombres} {alumno.apellidos}
               </h2>
               <div className="ios-hstack" style={{ gap: 10, marginTop: 8, flexWrap: 'wrap' }}>
                 <EstadoBadge estado={alumno.estado} />
-                {alumno.grado && (
-                  <span className="ios-badge badge-blue">
-                    <span className="material-symbols-rounded" style={{ fontSize: 13, marginRight: 3, verticalAlign: 'text-bottom' }}>workspace_premium</span>
-                    {alumno.grado.nombre}
-                  </span>
-                )}
+                {alumno.grado && <CinturonBadge grado={alumno.grado} />}
                 {edad !== null && <span className="ios-caption">{edad} años</span>}
                 {alumno.dni && <span className="ios-caption">DNI · {alumno.dni}</span>}
               </div>
@@ -255,6 +251,7 @@ export default function AlumnoDetallePage() {
                 {alumno.plan && (
                   <span><span className="material-symbols-rounded" style={{ fontSize: 14, verticalAlign: 'text-bottom' }}>event</span> {alumno.plan.nombre}</span>
                 )}
+                <span><span className="material-symbols-rounded" style={{ fontSize: 14, verticalAlign: 'text-bottom' }}>payments</span> Pensión {formatMoney(montoPensionAlumno(alumno))}</span>
                 {alumno.turno && (
                   <span><span className="material-symbols-rounded" style={{ fontSize: 14, verticalAlign: 'text-bottom' }}>schedule</span> {alumno.turno.nombre}</span>
                 )}
@@ -462,6 +459,8 @@ export default function AlumnoDetallePage() {
         )}
 
         {tab === 'pagos' && (
+          <>
+          <PensionAlumnoEditor key={`${alumno.id_alumno}-${alumno.monto_mensualidad ?? 'plan'}`} alumno={alumno} onSaved={() => cargar()} />
           <Section titulo="Pagos y mensualidades">
             {pagos.length === 0 ? <EmptyMsg texto="Sin pagos registrados aún." /> : pagos.map(p => (
               <div key={p.id_pago} className="ios-form-row" style={{ flexDirection: 'column', alignItems: 'stretch', gap: 6, minHeight: 72, paddingTop: 10, paddingBottom: 10 }}>
@@ -504,6 +503,7 @@ export default function AlumnoDetallePage() {
               </div>
             ))}
           </Section>
+          </>
         )}
 
         {tab === 'grados' && (

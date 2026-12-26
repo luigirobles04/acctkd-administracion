@@ -7,6 +7,7 @@ import PreviewDeploymentRedirect from './PreviewDeploymentRedirect'
 import { getCurrentUser, isAdminPanel, isAdminCampeonato } from '@/lib/services/auth.service'
 import { festcupAllowedPath, isFestcupEventAdmin } from '@/lib/festcup-event-admin'
 import FestcupAdminLayout from './FestcupAdminLayout'
+import AcademyAdminLayout from './AcademyAdminLayout'
 
 export default function AdminLayout({ children, title, subtitle, actions }) {
   const router = useRouter()
@@ -15,16 +16,21 @@ export default function AdminLayout({ children, title, subtitle, actions }) {
   const [festcupMode, setFestcupMode] = useState(() =>
     typeof window !== 'undefined' && isFestcupEventAdmin(getCurrentUser())
   )
+  const [campeonatoOnly, setCampeonatoOnly] = useState(() =>
+    typeof window !== 'undefined' && isAdminCampeonato(getCurrentUser())
+  )
 
   useEffect(() => {
     const user = getCurrentUser()
     if (!user || !isAdminPanel(user)) { router.replace('/login'); return }
     if (isFestcupEventAdmin(user)) {
       setFestcupMode(true)
+      setCampeonatoOnly(false)
       if (!festcupAllowedPath(pathname)) router.replace('/admin/festcup')
       return
     }
     setFestcupMode(false)
+    setCampeonatoOnly(isAdminCampeonato(user))
     if (isAdminCampeonato(user) && !pathname.startsWith('/admin/campeonatos')) {
       router.replace('/admin/campeonatos')
     }
@@ -35,6 +41,14 @@ export default function AdminLayout({ children, title, subtitle, actions }) {
       <FestcupAdminLayout title={title} subtitle={subtitle} actions={actions}>
         {children}
       </FestcupAdminLayout>
+    )
+  }
+
+  if (!campeonatoOnly) {
+    return (
+      <AcademyAdminLayout title={title} subtitle={subtitle} actions={actions}>
+        {children}
+      </AcademyAdminLayout>
     )
   }
 

@@ -1,6 +1,9 @@
 'use client'
 import { useEffect, useState } from 'react'
-import { crearAlumno, actualizarAlumno, actualizarApoderado } from '@/lib/services/alumno.service'
+import { crearAlumno, actualizarAlumno, actualizarApoderado, guardarPensionAlumno } from '@/lib/services/alumno.service'
+import AlumnoFotoEditor from '@/components/alumnos/AlumnoFotoEditor'
+import CinturonPicker from '@/components/alumnos/CinturonPicker'
+import { subirFotoAlumno } from '@/lib/academia/foto-alumno-client'
 
 const TABS = [
   { id: 'alumno',    label: 'Alumno',    icon: 'person' },
@@ -23,6 +26,9 @@ export default function AlumnoFormSheet({
   const [tab, setTab] = useState('alumno')
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState(null)
+  const [fotoAlumno, setFotoAlumno] = useState(alumnoExistente?.foto_url || null)
+  const [fotoPendiente, setFotoPendiente] = useState(null)
+  const [fotoPreview, setFotoPreview] = useState(null)
 
   const [form, setForm] = useState(() => ({
     // Alumno
@@ -34,10 +40,11 @@ export default function AlumnoFormSheet({
     telefono: alumnoExistente?.telefono || '',
     correo: alumnoExistente?.correo || '',
     direccion: alumnoExistente?.direccion || '',
-    estado: alumnoExistente?.estado || 'prueba',
+    estado: alumnoExistente?.estado || 'activo',
     fecha_ingreso: alumnoExistente?.fecha_ingreso || new Date().toISOString().slice(0, 10),
     // Académico
     id_plan: alumnoExistente?.id_plan || '',
+    monto_mensualidad: alumnoExistente?.monto_mensualidad ?? '',
     id_turno: alumnoExistente?.id_turno || '',
     id_grado_actual: alumnoExistente?.id_grado_actual || '',
     // Apoderado
@@ -92,7 +99,7 @@ export default function AlumnoFormSheet({
         fecha_ingreso: form.fecha_ingreso || null,
         id_plan: form.id_plan || null,
         id_turno: form.id_turno || null,
-        id_grado_actual: form.estado === 'prueba' ? null : (form.id_grado_actual || null),
+        id_grado_actual: form.estado === 'prueba' ? null : (form.id_grado_actual ? Number(form.id_grado_actual) : null),
         tipo_sangre: form.tipo_sangre || null,
         alergias: form.alergias?.trim() || null,
         condicion_medica: form.condicion_medica?.trim() || null,
@@ -110,13 +117,29 @@ export default function AlumnoFormSheet({
         relacion: form.apo_relacion || null,
       } : null
 
+      const pensionForm = form.monto_mensualidad === '' || form.monto_mensualidad == null
+        ? null
+        : Number(form.monto_mensualidad)
+
       if (editando) {
         await actualizarAlumno(alumnoExistente.id_alumno, alumno)
+        const pensionAnterior = alumnoExistente.monto_mensualidad == null || alumnoExistente.monto_mensualidad === ''
+          ? null
+          : Number(alumnoExistente.monto_mensualidad)
+        if (pensionForm !== pensionAnterior) {
+          await guardarPensionAlumno(alumnoExistente.id_alumno, pensionForm)
+        }
         if (apoderado && alumnoExistente.id_apoderado) {
           await actualizarApoderado(alumnoExistente.id_apoderado, apoderado)
         }
       } else {
-        await crearAlumno({ alumno, apoderado })
+        const creado = await crearAlumno({ alumno, apoderado })
+        if (pensionForm != null && creado?.id_alumno) {
+          await guardarPensionAlumno(creado.id_alumno, pensionForm)
+        }
+        if (fotoPendiente && creado?.id_alumno) {
+          await subirFotoAlumno(creado.id_alumno, fotoPendiente)
+        }
       }
       onSaved?.()
     } catch (err) {
@@ -187,6 +210,21 @@ export default function AlumnoFormSheet({
         <form onSubmit={handleSubmit}>
           <div style={{ padding: '14px 16px 100px' }}>
             {tab === 'alumno' && (
+              <>
+              <Section titulo="Foto">
+                <div style={{ padding: '12px 14px' }}>
+                  <AlumnoFotoEditor
+                    alumno={editando ? { ...alumnoExistente, foto_url: fotoAlumno } : { nombres: form.nombres, apellidos: form.apellidos }}
+                    pendingFile={fotoPendiente}
+                    pendingPreview={fotoPreview}
+                    onPendingChange={({ file, preview }) => {
+                      setFotoPendiente(file)
+                      setFotoPreview(preview)
+                    }}
+                    onChanged={(url) => setFotoAlumno(url)}
+                  />
+                </div>
+              </Section>
               <Section titulo="Datos personales">
                 <Row label="Nombres *"><input value={form.nombres} onChange={e => set('nombres', e.target.value)} required autoFocus /></Row>
                 <Row label="Apellidos *"><input value={form.apellidos} onChange={e => set('apellidos', e.target.value)} required /></Row>
@@ -201,11 +239,12 @@ export default function AlumnoFormSheet({
                 <Row label="Correo"><input type="email" value={form.correo} onChange={e => set('correo', e.target.value)} placeholder="—" /></Row>
                 <Row label="Dirección"><input value={form.direccion} onChange={e => set('direccion', e.target.value)} placeholder="—" /></Row>
               </Section>
+              </>
             )}
 
             {tab === 'academico' && (
               <>
-                <Section titulo="Plan, turno y grado">
+                <Section titulo="Plan y turno">
                   <Row label="Plan mensualidad">
                     <select value={form.id_plan} onChange={e => set('id_plan', e.target.value)}>
                       <option value="">— Seleccionar —</option>
@@ -213,6 +252,16 @@ export default function AlumnoFormSheet({
                         <option key={p.id_plan} value={p.id_plan}>{p.nombre} · S/ {Number(p.monto).toFixed(0)}</option>
                       ))}
                     </select>
+                  </Row>
+                  <Row label="Pensión S/">
+                    <input
+                      type="number"
+                      min="1"
+                      step="0.01"
+                      value={form.monto_mensualidad}
+                      onChange={e => set('monto_mensualidad', e.target.value)}
+                      placeholder="Vacío = precio del plan"
+                    />
                   </Row>
                   <Row label="Turno">
                     <select value={form.id_turno} onChange={e => set('id_turno', e.target.value)}>
@@ -222,18 +271,23 @@ export default function AlumnoFormSheet({
                       ))}
                     </select>
                   </Row>
-                  <Row label="Grado actual">
-                    <select
-                      value={form.id_grado_actual}
-                      disabled={form.estado === 'prueba'}
-                      title={form.estado === 'prueba' ? 'Sin grado formal hasta pasar de la clase de prueba' : undefined}
-                      onChange={e => set('id_grado_actual', e.target.value)}>
-                      <option value="">— Sin grado —</option>
-                      {grados.map(g => (
-                        <option key={g.id_grado} value={g.id_grado}>{g.nombre}</option>
-                      ))}
-                    </select>
-                  </Row>
+                </Section>
+
+                <Section titulo="Cinturón actual">
+                  <div style={{ padding: '10px 12px 12px' }}>
+                    <p style={{ fontSize: 12, color: 'var(--label3)', marginBottom: 10 }}>
+                      {form.estado === 'prueba'
+                        ? 'En prueba todavía no se asigna cinturón. Si ya entrena y tiene cinta, cámbialo a Activo.'
+                        : 'Si el alumno ya tiene cinta, toca su cinturón. No hace falta empezar desde blanco.'}
+                    </p>
+                    {form.estado === 'prueba' ? null : (
+                      <CinturonPicker
+                        grados={grados}
+                        value={form.id_grado_actual}
+                        onChange={(id) => set('id_grado_actual', id)}
+                      />
+                    )}
+                  </div>
                 </Section>
 
                 <Section titulo="Estado en la academia">

@@ -1,13 +1,17 @@
 'use client'
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { useRouter } from 'next/navigation'
 import AdminLayout from '@/components/layout/AdminLayout'
 import AlumnoFormSheet from '@/components/alumnos/AlumnoFormSheet'
+import CinturonBadge from '@/components/ui/CinturonBadge'
+import { SkeletonList } from '@/components/ui/Skeleton'
 import {
   listarAlumnos, listarPlanes, listarTurnos, listarGrados, contarAlumnosPorEstado,
 } from '@/lib/services/alumno.service'
 import { obtenerMapaAlertasMensualidadPorAlumno } from '@/lib/services/pagoAlerts.service'
-import { iniciales, edadDesde, formatTelefono } from '@/lib/utils/format'
+import { edadDesde, formatMoney, formatTelefono } from '@/lib/utils/format'
+import { montoPensionAlumno, tienePensionEspecial } from '@/lib/academia/pension'
+import AlumnoAvatar from '@/components/alumnos/AlumnoAvatar'
 
 const ESTADOS = [
   { id: null,         label: 'Todos',      color: 'var(--label)' },
@@ -52,6 +56,7 @@ function MensualidadBadges({ estado, alert }) {
 
 export default function AlumnosPage() {
   const router = useRouter()
+  const searchRef = useRef(null)
   const [alumnos, setAlumnos] = useState([])
   const [planes, setPlanes]   = useState([])
   const [turnos, setTurnos]   = useState([])
@@ -81,6 +86,12 @@ export default function AlumnosPage() {
   }
 
   useEffect(() => { cargar() }, [filtroEstado])
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return
+    const params = new URLSearchParams(window.location.search)
+    if (params.get('buscar') === '1') searchRef.current?.focus()
+  }, [])
 
   const filtrados = useMemo(() => {
     const t = search.toLowerCase().trim()
@@ -133,8 +144,9 @@ export default function AlumnosPage() {
         <div className="ios-searchbar" style={{ marginBottom: 12 }}>
           <span className="ios-searchbar-icon material-symbols-rounded" style={{ fontSize: 18 }}>search</span>
           <input
+            ref={searchRef}
             type="search"
-            placeholder="Buscar por nombre, DNI o código..."
+            placeholder="Buscar por nombre, DNI o código...  (atajo /)"
             value={search}
             onChange={e => setSearch(e.target.value)}
           />
@@ -154,14 +166,7 @@ export default function AlumnosPage() {
         {/* Lista */}
         <div className="ios-form-section" style={{ padding: 0 }}>
           {loading ? (
-            <div className="ios-empty">
-              <div style={{
-                width: 28, height: 28, borderRadius: '50%',
-                border: '2.5px solid var(--red)', borderTopColor: 'transparent',
-                margin: '0 auto 10px', animation: 'spin 0.8s linear infinite',
-              }} />
-              Cargando alumnos...
-            </div>
+            <SkeletonList rows={8} />
           ) : filtrados.length === 0 ? (
             <div className="ios-empty">
               <span className="material-symbols-rounded ios-empty-icon">school</span>
@@ -182,7 +187,7 @@ export default function AlumnosPage() {
                 <div key={a.id_alumno}
                   className="ios-data-row"
                   onClick={() => router.push(`/admin/alumnos/${a.id_alumno}`)}>
-                  <div className="ios-avatar">{iniciales(a.nombres, a.apellidos)}</div>
+                  <AlumnoAvatar alumno={a} />
                   <div style={{ minWidth: 0 }}>
                     <div className="ios-hstack" style={{ gap: 8, marginBottom: 2 }}>
                       <p className="truncate-1" style={{ fontSize: 15, fontWeight: 600, letterSpacing: -0.2 }}>
@@ -201,9 +206,11 @@ export default function AlumnosPage() {
                     <div className="ios-hstack" style={{ gap: 6, marginTop: 4, flexWrap: 'wrap' }}>
                       <MensualidadBadges estado={a.estado} alert={mensualidadesPorAlumno[a.id_alumno]} />
                     </div>
-                    <p className="truncate-1" style={{ fontSize: 12, color: 'var(--label3)' }}>
-                      {a.plan?.nombre || 'Sin plan'} · {a.turno?.nombre || 'Sin turno'}
-                      {a.grado?.nombre ? ` · ${a.grado.nombre}` : ''}
+                    <div className="ios-hstack" style={{ gap: 8, marginTop: 4, flexWrap: 'wrap' }}>
+                      <CinturonBadge grado={a.grado} compact />
+                    </div>
+                    <p className="truncate-1" style={{ fontSize: 12, color: 'var(--label3)', marginTop: 4 }}>
+                      {a.plan?.nombre || 'Sin plan'} · {formatMoney(montoPensionAlumno(a))}{tienePensionEspecial(a) ? ' especial' : ''} · {a.turno?.nombre || 'Sin turno'}
                       {a.fecha_nacimiento ? ` · ${edadDesde(a.fecha_nacimiento)} años` : ''}
                     </p>
                     <p className="truncate-1 sm:hidden" style={{ fontSize: 11, color: 'var(--label3)', marginTop: 2 }}>

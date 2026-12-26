@@ -83,13 +83,19 @@ function armFromPlayer(addBorder, row, toCol) {
 }
 
 /** @returns {{ rows: number, cols: number, cells: Map<string, CellSpec>, merges: string[], roundLabels: string[] }} */
-export function layoutCnuBracket(porRonda, { cancha, inscritos = null } = {}) {
-  const entradas = entradasPrimeraRonda(porRonda, { inscritos })
-  const cols = columnasBracket(porRonda, { inscritos, numBlocks: entradas.length })
+export function layoutCnuBracket(
+  porRonda,
+  { cancha, inscritos = null, rowsPerMatch = ROWS_PER_MATCH, skipEmptySlots = false } = {},
+) {
+  const entradasAll = entradasPrimeraRonda(porRonda, { inscritos })
+  const cols = columnasBracket(porRonda, { inscritos, numBlocks: entradasAll.length })
+  let entradas = entradasAll
+  if (skipEmptySlots) entradas = entradas.filter((e) => !e.vacio)
   if (!cols.length || !entradas.length) return null
 
+  const rpm = Math.max(2, rowsPerMatch)
   const numBlocks0 = entradas.length
-  const numRows = numBlocks0 * ROWS_PER_MATCH
+  const numRows = numBlocks0 * rpm
   const bracketCols = cols.length * 2 + 1
   const totalCols = 3 + bracketCols
 
@@ -109,7 +115,7 @@ export function layoutCnuBracket(porRonda, { cancha, inscritos = null } = {}) {
   }
 
   const outRow = (roundIdx, mi) => {
-    const span = ROWS_PER_MATCH * 2 ** roundIdx
+    const span = rpm * 2 ** roundIdx
     return mi * span + span / 2 - 1
   }
 
@@ -134,9 +140,9 @@ export function layoutCnuBracket(porRonda, { cancha, inscritos = null } = {}) {
   entradas.forEach((entry, bi) => {
     if (entry.vacio) return
 
-    const rTop = bi * ROWS_PER_MATCH
-    const rBot = rTop + 2
-    const rMid = rTop + 1
+    const rTop = bi * rpm
+    const rBot = rTop + rpm - 1
+    const rMid = rpm <= 2 ? rBot : rTop + 1
     const center = outRow(0, bi)
 
     if (entry.es_bye) {

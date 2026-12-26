@@ -1,6 +1,9 @@
 'use client'
 import { useState, useEffect, useRef } from 'react'
 import AdminLayout from '@/components/layout/AdminLayout'
+import ModuleIcon from '@/components/ui/ModuleIcon'
+import CinturonBadge from '@/components/ui/CinturonBadge'
+import { SkeletonKpis, SkeletonList } from '@/components/ui/Skeleton'
 import { supabase } from '@/lib/supabase'
 import { useRouter } from 'next/navigation'
 import { formatMoney, formatFecha } from '@/lib/utils/format'
@@ -9,33 +12,19 @@ import {
   obtenerMapaAlertasMensualidadPorAlumno,
   DIAS_VENCE_MENSUALIDAD_PRONTO,
 } from '@/lib/services/pagoAlerts.service'
+import { listarAlumnos } from '@/lib/services/alumno.service'
+import AlumnoAvatar from '@/components/alumnos/AlumnoAvatar'
 import {
-  Chart,
-  ArcElement,
-  Tooltip,
-  Legend,
-  CategoryScale,
-  LinearScale,
-  BarElement,
-} from 'chart.js'
-
-Chart.register(ArcElement, Tooltip, Legend, CategoryScale, LinearScale, BarElement)
-
-const STATS = [
-  { key: 'alumnos',    label: 'Alumnos',      icon: 'school',        color: '#007AFF', bg: 'rgba(0,122,255,0.12)',  href: '/admin/alumnos'    },
-  { key: 'maestros',   label: 'Maestros',     icon: 'person_pin',    color: '#34C759', bg: 'rgba(52,199,89,0.12)',  href: '/admin/maestros'   },
-  { key: 'pagos',      label: 'Pagos (mes)',  icon: 'payments',      color: '#FF9500', bg: 'rgba(255,149,0,0.12)',  href: '/admin/pagos'      },
-  { key: 'campeonatos',label: 'Campeonatos',  icon: 'emoji_events',  color: 'var(--red)', bg: 'rgba(192,0,0,0.12)',    href: '/admin/campeonatos'},
-]
-
-const ACCESOS = [
-  { label: 'Registrar alumno',     icon: 'person_add',    href: '/admin/alumnos',     color: '#007AFF' },
-  { label: 'Tomar asistencia',     icon: 'fact_check',    href: '/admin/asistencia',  color: '#34C759' },
-  { label: 'Registrar pago',       icon: 'add_card',      href: '/admin/pagos',       color: '#FF9500' },
-  { label: 'Nuevo campeonato',     icon: 'emoji_events',  href: '/admin/campeonatos', color: 'var(--red)' },
-  { label: 'Gestionar maestros',   icon: 'manage_accounts',href: '/admin/maestros',   color: '#AF52DE' },
-  { label: 'Sedes',                icon: 'location_on',   href: '/admin/sedes',       color: '#5AC8FA' },
-]
+  GraduationCap,
+  CreditCard,
+  CalendarCheck,
+  Trophy,
+  TriangleAlert,
+  ClipboardCheck,
+  UserPlus,
+  Wallet,
+} from 'lucide-react'
+import Chart from 'chart.js/auto'
 
 function asistenciaBucket(row) {
   const obs = (row.observacion || '').toLowerCase()
@@ -47,7 +36,9 @@ function asistenciaBucket(row) {
 
 const MESES_LABEL = {
   '2026-01': 'Ene 26', '2026-02': 'Feb 26', '2026-03': 'Mar 26', '2026-04': 'Abr 26',
-  '2026-05': 'May 26', '2026-06': 'Jun 26', '2025-11': 'Nov 25', '2025-12': 'Dic 25',
+  '2026-05': 'May 26', '2026-06': 'Jun 26', '2026-07': 'Jul 26', '2026-08': 'Ago 26',
+  '2026-09': 'Sep 26', '2026-10': 'Oct 26', '2026-11': 'Nov 26', '2026-12': 'Dic 26',
+  '2025-11': 'Nov 25', '2025-12': 'Dic 25',
 }
 
 function ymRestarMeses(ym, delta) {
@@ -72,14 +63,16 @@ function ymLabel(ym) {
   return MESES_LABEL[ym] || ym
 }
 
-function tituloMesActual() {
-  const d = new Date()
-  const t = d.toLocaleDateString('es-PE', { month: 'long', year: 'numeric' })
-  return t.charAt(0).toUpperCase() + t.slice(1)
+function saludoAhora() {
+  const h = new Date().getHours()
+  if (h < 12) return 'Buenos días'
+  if (h < 19) return 'Buenas tardes'
+  return 'Buenas noches'
 }
 
 export default function DashboardPage() {
   const router = useRouter()
+  const [loading, setLoading] = useState(true)
   const [stats, setStats] = useState({ alumnos: '—', maestros: '—', pagos: '—', campeonatos: '—' })
   const [kpis, setKpis] = useState({
     cobradoMes: 0,
@@ -90,6 +83,7 @@ export default function DashboardPage() {
     campeonatosActivos: 0,
   })
   const [alertasCobro, setAlertasCobro] = useState([])
+  const [alumnosPreview, setAlumnosPreview] = useState([])
   const [chartsReady, setChartsReady] = useState(false)
   const pagoEstadoRef = useRef(null)
   const ingresoMesRef = useRef(null)
@@ -118,11 +112,12 @@ export default function DashboardPage() {
       ])
       setStats({ alumnos: al ?? 0, maestros: ma ?? 0, pagos: pa ?? 0, campeonatos: ca ?? 0 })
 
-      const [pagosRes, asistRes, mapaAlertas, proximasAlertas] = await Promise.all([
+      const [pagosRes, asistRes, mapaAlertas, proximasAlertas, alumnosActivos] = await Promise.all([
         supabase.from('pago').select('estado, monto, monto_final, fecha_pago, fecha_vencimiento, concepto_pago(codigo), concepto').limit(8000),
         supabase.from('asistencia_alumno').select('presente, justificado, observacion, clase!inner(fecha)').gte('clase.fecha', inicioMes).lte('clase.fecha', finMes).limit(8000),
         obtenerMapaAlertasMensualidadPorAlumno().catch(() => ({})),
         listarMensualidadesProximasAVencer({ dias: DIAS_VENCE_MENSUALIDAD_PRONTO }).catch(() => []),
+        listarAlumnos({ estado: 'activo' }).catch(() => []),
       ])
 
       const pagosRows = pagosRes.data
@@ -154,6 +149,8 @@ export default function DashboardPage() {
         campeonatosActivos: caAct ?? 0,
       })
       setAlertasCobro((proximasAlertas || []).slice(0, 5))
+      setAlumnosPreview((alumnosActivos || []).slice(0, 6))
+      setLoading(false)
 
       const porEstado = {}
       const ingresoMes = {}
@@ -169,7 +166,12 @@ export default function DashboardPage() {
 
       chartRefs.current.forEach((c) => c.destroy())
       chartRefs.current = []
+      ;[pagoEstadoRef, ingresoMesRef, asisteRef].forEach((r) => {
+        const existing = r.current ? Chart.getChart(r.current) : null
+        if (existing) existing.destroy()
+      })
 
+      try {
       const commonTooltip = {
         backgroundColor: 'rgba(28,28,30,0.92)',
         titleFont: { size: 13, weight: '600' },
@@ -207,40 +209,40 @@ export default function DashboardPage() {
         const claves = Object.keys(ingresoMes).sort()
         const ult = claves.slice(-6)
         if (ult.length > 0) {
-        chartRefs.current.push(
-          new Chart(ingresoMesRef.current, {
-            type: 'bar',
-            data: {
-              labels: ult.map(ymLabel),
-              datasets: [
-                {
-                  label: 'S/ cobrado (pagado)',
-                  data: ult.map((k) => Math.round((ingresoMes[k] + Number.EPSILON) * 100) / 100),
-                  backgroundColor: 'rgba(0,122,255,0.75)',
-                  borderRadius: 6,
-                  maxBarThickness: 36,
-                },
-              ],
-            },
-            options: {
-              responsive: true,
-              maintainAspectRatio: false,
-              scales: {
-                x: { grid: { display: false }, ticks: { font: { size: 11 } } },
-                y: { beginAtZero: true, grid: { color: 'rgba(0,0,0,0.06)' }, ticks: { font: { size: 11 } } },
+          chartRefs.current.push(
+            new Chart(ingresoMesRef.current, {
+              type: 'bar',
+              data: {
+                labels: ult.map(ymLabel),
+                datasets: [
+                  {
+                    label: 'S/ cobrado (pagado)',
+                    data: ult.map((k) => Math.round((ingresoMes[k] + Number.EPSILON) * 100) / 100),
+                    backgroundColor: 'rgba(37,99,235,0.75)',
+                    borderRadius: 6,
+                    maxBarThickness: 36,
+                  },
+                ],
               },
-              plugins: {
-                legend: { display: false },
-                tooltip: {
-                  ...commonTooltip,
-                  callbacks: {
-                    label: (ctx) => ` ${ctx.dataset.label}: S/ ${ctx.parsed.y.toFixed(2)}`,
+              options: {
+                responsive: true,
+                maintainAspectRatio: false,
+                scales: {
+                  x: { grid: { display: false }, ticks: { font: { size: 11 } } },
+                  y: { beginAtZero: true, grid: { color: 'rgba(0,0,0,0.06)' }, ticks: { font: { size: 11 } } },
+                },
+                plugins: {
+                  legend: { display: false },
+                  tooltip: {
+                    ...commonTooltip,
+                    callbacks: {
+                      label: (ctx) => ` ${ctx.dataset.label}: S/ ${ctx.parsed.y.toFixed(2)}`,
+                    },
                   },
                 },
               },
-            },
-          })
-        )
+            })
+          )
         }
       }
 
@@ -273,212 +275,190 @@ export default function DashboardPage() {
         )
       }
 
-      setChartsReady(true)
+      } catch (chartErr) {
+        console.error(chartErr)
+      } finally {
+        setChartsReady(true)
+        setLoading(false)
+      }
     }
 
-    load()
+    load().catch((err) => {
+      console.error(err)
+      setLoading(false)
+      setChartsReady(true)
+    })
     return () => {
       chartRefs.current.forEach((c) => c.destroy())
       chartRefs.current = []
     }
   }, [])
 
+  const kpiCards = [
+    {
+      label: 'Alumnos activos',
+      value: stats.alumnos,
+      meta: `${stats.maestros} instructores`,
+      href: '/admin/alumnos',
+      icon: GraduationCap,
+      bg: '#dbeafe',
+      fg: '#2563eb',
+    },
+    {
+      label: 'Ingresos del mes',
+      value: formatMoney(kpis.cobradoMes),
+      meta: `${kpis.deltaMes >= 0 ? '+' : ''}${kpis.deltaMes}% vs mes anterior`,
+      metaUp: kpis.deltaMes >= 0,
+      href: '/admin/pagos',
+      icon: CreditCard,
+      bg: '#cffafe',
+      fg: '#0891b2',
+    },
+    {
+      label: 'Asistencia del mes',
+      value: kpis.pctAsistenciaMes != null ? `${kpis.pctAsistenciaMes}%` : '—',
+      meta: 'Marcas presentes / total',
+      href: '/admin/asistencia',
+      icon: CalendarCheck,
+      bg: '#dcfce7',
+      fg: '#16a34a',
+    },
+    {
+      label: 'Próximos eventos',
+      value: kpis.campeonatosActivos,
+      meta: 'Inscripciones o en curso',
+      href: '/admin/campeonatos',
+      icon: Trophy,
+      bg: '#f3e8ff',
+      fg: '#9333ea',
+    },
+  ]
+
   return (
-    <AdminLayout title="Panel de control" subtitle={dateCap}>
-      <div style={{ maxWidth: 1120, margin: '0 auto', padding: '0 8px 24px' }}>
-
-        <div className="anim-fade-up" style={{ marginBottom: 28 }}>
-          <p className="ios-caption" style={{ textTransform: 'uppercase', letterSpacing: 0.8, fontWeight: 600, color: 'var(--red)' }}>
-            Resumen general
-          </p>
-          <h2 className="ios-title-lg" style={{ color: 'var(--label)', marginTop: 6 }}>Panel de control</h2>
-          <p className="ios-body" style={{ color: 'var(--label3)', marginTop: 4 }}>
-            Estado actual de la academia e indicadores clave — {tituloMesActual()}.
+    <AdminLayout title="Dashboard" subtitle={dateCap}>
+      <div style={{ maxWidth: 1120, margin: '0 auto' }}>
+        <div style={{ marginBottom: 18 }}>
+          <p style={{ fontSize: 24, fontWeight: 800, letterSpacing: -0.5, margin: 0 }}>{saludoAhora()}</p>
+          <p style={{ fontSize: 13, color: 'var(--academy-muted, var(--label3))', marginTop: 4 }}>
+            ACCTKD · Christopher Cabrera TKD · {dateCap}
           </p>
         </div>
 
-        <div
-          className="anim-fade-up"
-          style={{
-            display: 'grid',
-            gridTemplateColumns: 'repeat(auto-fill, minmax(200px, 1fr))',
-            gap: 12,
-            marginBottom: 20,
-            animationDelay: '0.03s',
-          }}
-        >
-          {[
-            { label: 'Cobrado este mes', val: formatMoney(kpis.cobradoMes), sub: `${kpis.deltaMes >= 0 ? '+' : ''}${kpis.deltaMes}% vs mes anterior`, color: '#007AFF', href: '/admin/pagos' },
-            { label: 'Mensualidades vencidas', val: kpis.vencidos, sub: 'Alumnos con cuota vencida', color: '#FF3B30', href: '/admin/alumnos' },
-            { label: `Próximos ${DIAS_VENCE_MENSUALIDAD_PRONTO} días`, val: kpis.proximos, sub: 'Por vencer pronto', color: '#FF9500', href: '/admin/pagos' },
-            { label: 'Asistencia del mes', val: kpis.pctAsistenciaMes != null ? `${kpis.pctAsistenciaMes}%` : '—', sub: 'Marcas presentes / total', color: '#34C759', href: '/admin/asistencia' },
-            { label: 'Campeonatos activos', val: kpis.campeonatosActivos, sub: 'Inscripciones o en curso', color: 'var(--red)', href: '/admin/campeonatos' },
-          ].map((k) => (
-            <button
-              key={k.label}
-              type="button"
-              onClick={() => router.push(k.href)}
-              style={{
-                background: '#fff',
-                borderRadius: 16,
-                padding: '14px 16px',
-                border: '0.5px solid var(--separator)',
-                boxShadow: 'var(--shadow-sm)',
-                textAlign: 'left',
-                cursor: 'pointer',
-              }}
-            >
-              <p className="ios-caption" style={{ color: 'var(--label3)' }}>{k.label}</p>
-              <p style={{ fontSize: 22, fontWeight: 700, color: k.color, marginTop: 4 }}>{k.val}</p>
-              <p className="ios-caption" style={{ color: 'var(--label3)', marginTop: 4 }}>{k.sub}</p>
-            </button>
-          ))}
-        </div>
-
-        {alertasCobro.length > 0 && (
-          <div className="ios-card anim-fade-up" style={{ padding: 16, marginBottom: 20, animationDelay: '0.05s' }}>
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 10 }}>
-              <p className="ios-headline" style={{ color: 'var(--label)' }}>Cobranza próxima</p>
-              <button type="button" className="ios-btn ios-btn-ghost" style={{ height: 32, fontSize: 13 }} onClick={() => router.push('/admin/pagos')}>Ver pagos</button>
-            </div>
-            <div className="ios-group">
-              {alertasCobro.map((p) => (
-                <div key={p.id_pago} className="ios-group-row">
-                  <div style={{ flex: 1 }}>
-                    <p style={{ fontSize: 15, fontWeight: 600 }}>{p.alumno?.nombres} {p.alumno?.apellidos}</p>
-                    <p className="ios-caption" style={{ color: 'var(--label3)' }}>Vence {formatFecha(p.fecha_vencimiento)} · {formatMoney(p.monto_final ?? p.monto)}</p>
-                  </div>
-                  <span className="ios-badge badge-yellow">Próximo</span>
-                </div>
-              ))}
-            </div>
+        {loading ? (
+          <SkeletonKpis />
+        ) : (
+          <div className="academy-kpi-grid" style={{ marginBottom: 14 }}>
+            {kpiCards.map((k) => (
+              <button key={k.label} type="button" className="academy-kpi-card" onClick={() => router.push(k.href)}>
+                <ModuleIcon icon={k.icon} bg={k.bg} fg={k.fg} size={42} />
+                <strong style={{ marginTop: 12 }}>{k.value}</strong>
+                <div className="label">{k.label}</div>
+                <div className={`meta${k.metaUp ? ' up' : ''}`}>{k.meta}</div>
+              </button>
+            ))}
           </div>
         )}
 
-        <div
-          className="anim-fade-up"
-          style={{
-            display: 'grid',
-            gridTemplateColumns: 'repeat(auto-fill, minmax(175px, 1fr))',
-            gap: 12,
-            marginBottom: 28,
-            animationDelay: '0.04s',
-          }}
-        >
-          {STATS.map((s) => (
-            <button
-              key={s.key}
-              type="button"
-              onClick={() => router.push(s.href)}
-              className="stat-card"
-              style={{
-                flexDirection: 'column',
-                gap: 10,
-                textAlign: 'left',
-                cursor: 'pointer',
-                alignItems: 'flex-start',
-              }}
-            >
-              <div style={{ width: 44, height: 44, borderRadius: 12, background: s.bg, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-                <span className="material-symbols-rounded" style={{ fontSize: 22, color: s.color, fontVariationSettings: "'FILL' 1" }}>{s.icon}</span>
-              </div>
-              <div>
-                <p style={{ fontSize: 26, fontWeight: 700, letterSpacing: -0.5, color: 'var(--label)', lineHeight: 1 }}>
-                  {stats[s.key]}
-                </p>
-                <p style={{ fontSize: 12, color: 'var(--label3)', marginTop: 3, fontWeight: 500 }}>{s.label}</p>
-              </div>
-            </button>
-          ))}
-        </div>
+        {(kpis.vencidos > 0 || kpis.proximos > 0) && (
+          <button type="button" className="academy-alert" style={{ marginBottom: 16 }} onClick={() => router.push('/admin/pagos')}>
+            <TriangleAlert size={20} />
+            <span>
+              <strong>{kpis.vencidos} mensualidades vencidas</strong>
+              {kpis.proximos ? ` · ${kpis.proximos} por vencer en ${DIAS_VENCE_MENSUALIDAD_PRONTO} días` : ''}
+              {' — '}revisa Pagos para cobrar o enviar recordatorio
+            </span>
+          </button>
+        )}
 
-        <div
-          className="anim-fade-up"
-          style={{
-            display: 'grid',
-            gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))',
-            gap: 16,
-            marginBottom: 28,
-            animationDelay: '0.06s',
-          }}
-        >
-          <div
-            style={{
-              background: '#fff',
-              borderRadius: 18,
-              padding: '18px 18px 12px',
-              border: '0.5px solid var(--separator)',
-              boxShadow: 'var(--shadow-sm)',
-            }}
-          >
-            <p className="ios-headline" style={{ marginBottom: 4, color: 'var(--label)' }}>Pagos por estado</p>
-            <p className="ios-caption" style={{ color: 'var(--label3)', marginBottom: 12 }}>Distribución de registros recientes</p>
+        {alertasCobro.length > 0 && (
+          <div className="academy-card" style={{ marginBottom: 16 }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 10 }}>
+              <p style={{ fontWeight: 700, fontSize: 14 }}>Cobranza próxima</p>
+              <button type="button" className="ios-btn ios-btn-ghost" style={{ height: 32, fontSize: 13 }} onClick={() => router.push('/admin/pagos')}>Ver pagos</button>
+            </div>
+            {alertasCobro.map((p) => (
+              <div key={p.id_pago} style={{ display: 'flex', justifyContent: 'space-between', gap: 10, padding: '8px 0', borderTop: '1px solid var(--academy-border, var(--separator))' }}>
+                <div>
+                  <p style={{ fontSize: 14, fontWeight: 600 }}>{p.alumno?.nombres} {p.alumno?.apellidos}</p>
+                  <p style={{ fontSize: 12, color: 'var(--academy-muted, var(--label3))' }}>Vence {formatFecha(p.fecha_vencimiento)} · {formatMoney(p.monto_final ?? p.monto)}</p>
+                </div>
+                <span className="ios-badge badge-yellow">Próximo</span>
+              </div>
+            ))}
+          </div>
+        )}
+
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))', gap: 12, marginBottom: 16 }}>
+          <div className="academy-card">
+            <p style={{ fontWeight: 700, fontSize: 14, marginBottom: 10 }}>Alumnos activos</p>
+            {loading ? (
+              <SkeletonList rows={4} />
+            ) : alumnosPreview.length === 0 ? (
+              <p style={{ fontSize: 13, color: 'var(--academy-muted)' }}>Aún no hay alumnos activos.</p>
+            ) : (
+              alumnosPreview.map((a) => (
+                <button
+                  key={a.id_alumno}
+                  type="button"
+                  onClick={() => router.push(`/admin/alumnos/${a.id_alumno}`)}
+                  style={{
+                    display: 'flex', alignItems: 'center', gap: 10, width: '100%',
+                    padding: '10px 0', border: 'none', borderTop: '1px solid var(--academy-border, var(--separator))',
+                    background: 'transparent', cursor: 'pointer', textAlign: 'left',
+                  }}
+                >
+                  <AlumnoAvatar alumno={a} />
+                  <span style={{ flex: 1, fontSize: 13, fontWeight: 600 }}>{a.apellidos}, {a.nombres}</span>
+                  <CinturonBadge grado={a.grado} compact />
+                </button>
+              ))
+            )}
+          </div>
+          <div className="academy-card">
+            <p style={{ fontWeight: 700, fontSize: 14, marginBottom: 4 }}>Pagos por estado</p>
+            <p style={{ fontSize: 12, color: 'var(--academy-muted)', marginBottom: 12 }}>Distribución de registros recientes</p>
             <div style={{ height: 220, position: 'relative' }}>
               <canvas ref={pagoEstadoRef} aria-label="Gráfico pagos por estado" />
               {!chartsReady && (
-                <div style={{ position: 'absolute', inset: 0, display: 'flex', 
-                  alignItems: 'center', justifyContent: 'center', color: 'var(--label3)', fontSize: 13 }}>
+                <div style={{ position: 'absolute', inset: 0, display: 'flex', alignItems: 'center', justifyContent: 'center', color: 'var(--label3)', fontSize: 13 }}>
                   Cargando…
                 </div>
               )}
             </div>
           </div>
-          <div
-            style={{
-              background: '#fff',
-              borderRadius: 18,
-              padding: '18px 18px 12px',
-              border: '0.5px solid var(--separator)',
-              boxShadow: 'var(--shadow-sm)',
-            }}
-          >
-            <p className="ios-headline" style={{ marginBottom: 4, color: 'var(--label)' }}>Ingresos por mes</p>
-            <p className="ios-caption" style={{ color: 'var(--label3)', marginBottom: 12 }}>Suma de pagos marcados como pagados</p>
+        </div>
+
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))', gap: 12, marginBottom: 20 }}>
+          <div className="academy-card">
+            <p style={{ fontWeight: 700, fontSize: 14, marginBottom: 4 }}>Ingresos por mes</p>
+            <p style={{ fontSize: 12, color: 'var(--academy-muted)', marginBottom: 12 }}>Suma de pagos marcados como pagados</p>
             <div style={{ height: 220, position: 'relative' }}>
               <canvas ref={ingresoMesRef} aria-label="Gráfico ingresos por mes" />
             </div>
           </div>
-          <div
-            style={{
-              background: '#fff',
-              borderRadius: 18,
-              padding: '18px 18px 12px',
-              border: '0.5px solid var(--separator)',
-              boxShadow: 'var(--shadow-sm)',
-              gridColumn: '1 / -1',
-              maxWidth: 480,
-            }}
-          >
-            <p className="ios-headline" style={{ marginBottom: 4, color: 'var(--label)' }}>Asistencias del mes</p>
-            <p className="ios-caption" style={{ color: 'var(--label3)', marginBottom: 12 }}>{tituloMesActual()} — marcas en clases del periodo</p>
+          <div className="academy-card">
+            <p style={{ fontWeight: 700, fontSize: 14, marginBottom: 4 }}>Asistencias del mes</p>
+            <p style={{ fontSize: 12, color: 'var(--academy-muted)', marginBottom: 12 }}>Marcas en clases del periodo</p>
             <div style={{ height: 200, position: 'relative' }}>
               <canvas ref={asisteRef} aria-label="Gráfico asistencias" />
             </div>
           </div>
         </div>
 
-        <div className="anim-fade-up" style={{ animationDelay: '0.08s' }}>
-          <p className="app-section-title">
-            <span className="material-symbols-rounded">bolt</span>
-            Acceso rápido
-          </p>
-          <div className="app-quick-grid">
-            {ACCESOS.map((a) => (
-              <button
-                key={a.href}
-                type="button"
-                onClick={() => router.push(a.href)}
-                className="app-quick-card"
-              >
-                <div className="app-quick-card-icon" style={{ background: `${a.color}18` }}>
-                  <span className="material-symbols-rounded" style={{ color: a.color, fontVariationSettings: "'FILL' 1" }}>{a.icon}</span>
-                </div>
-                <span className="app-quick-card-label">{a.label}</span>
-              </button>
-            ))}
-          </div>
+        <p style={{ fontSize: 13, fontWeight: 700, marginBottom: 10 }}>Acceso rápido</p>
+        <div className="academy-quick-grid">
+          {[
+            { label: 'Tomar asistencia', href: '/admin/asistencia', icon: ClipboardCheck, bg: '#ccfbf1', fg: '#0d9488' },
+            { label: 'Registrar pago', href: '/admin/pagos', icon: Wallet, bg: '#dcfce7', fg: '#16a34a' },
+            { label: 'Nuevo alumno', href: '/admin/alumnos', icon: UserPlus, bg: '#dbeafe', fg: '#2563eb' },
+            { label: 'Reporte mensual', href: '/admin/reportes', icon: Trophy, bg: '#ffedd5', fg: '#ea580c' },
+          ].map((a) => (
+            <button key={a.href} type="button" className="academy-quick-card" onClick={() => router.push(a.href)}>
+              <ModuleIcon icon={a.icon} bg={a.bg} fg={a.fg} size={40} />
+              <span>{a.label}</span>
+            </button>
+          ))}
         </div>
-
       </div>
     </AdminLayout>
   )

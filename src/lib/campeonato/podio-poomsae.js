@@ -19,10 +19,15 @@ export function calcularPodioPoomsaeCategoria(cat) {
   const todosListos = lista.every((p) => p.calificado && p.puntaje != null)
   if (!todosListos && !cat.cerrada) return { estado: 'en_curso', podio: null, progreso: { calificados: calificados.length, total: lista.length } }
 
-  const ordenados = [...calificados].sort((a, b) => b.puntaje - a.puntaje)
+  const ordenados = [...calificados].sort(
+    (a, b) => b.puntaje - a.puntaje || a.id_linea - b.id_linea,
+  )
   const oro = ordenados[0] || null
   const plata = ordenados[1] || null
-  const bronce = ordenados[2] ? [ordenados[2]] : []
+  const marcaBronce = ordenados[2]?.puntaje
+  const bronce = marcaBronce == null
+    ? []
+    : ordenados.filter((p, i) => i >= 2 && Number(p.puntaje) === Number(marcaBronce))
 
   return {
     estado: 'completo',

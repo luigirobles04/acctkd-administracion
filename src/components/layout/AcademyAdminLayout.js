@@ -1,0 +1,293 @@
+'use client'
+
+import { useEffect, useMemo, useState } from 'react'
+import { usePathname, useRouter } from 'next/navigation'
+import Image from 'next/image'
+import {
+  LayoutGrid,
+  ClipboardCheck,
+  GraduationCap,
+  CreditCard,
+  Building2,
+  User,
+  BarChart3,
+  Trophy,
+  Users,
+  LogOut,
+  Menu,
+  Moon,
+  Sun,
+  Search,
+  Download,
+  Sparkles,
+} from 'lucide-react'
+import ModuleIcon from '@/components/ui/ModuleIcon'
+import SupabaseConfigBanner from './SupabaseConfigBanner'
+import PreviewDeploymentRedirect from './PreviewDeploymentRedirect'
+import { logout, getCurrentUser, isAdminCampeonato } from '@/lib/services/auth.service'
+import { registerServiceWorker } from '@/lib/offline/queue'
+
+const THEME_KEY = 'acctkd_academy_theme'
+const TUTORIAL_KEY = 'acctkd_academy_tutorial_done'
+
+const MENU_FULL = [
+  { href: '/admin/dashboard', label: 'Dashboard', icon: LayoutGrid, bg: '#dbeafe', fg: '#2563eb' },
+  { href: '/admin/asistencia', label: 'Asistencia', icon: ClipboardCheck, bg: '#ccfbf1', fg: '#0d9488' },
+  { href: '/admin/alumnos', label: 'Alumnos', icon: GraduationCap, bg: '#dbeafe', fg: '#2563eb' },
+  { href: '/admin/pagos', label: 'Pagos', icon: CreditCard, bg: '#cffafe', fg: '#0891b2' },
+  { href: '/admin/sedes', label: 'Escuelas y grupos', icon: Building2, bg: '#e0e7ff', fg: '#4f46e5' },
+  { href: '/admin/maestros', label: 'Instructores', icon: User, bg: '#fce7f3', fg: '#db2777' },
+  { href: '/admin/grados', label: 'Grados', beltKnot: true, bg: '#f3e8ff', fg: '#9333ea' },
+  { href: '/admin/reportes', label: 'Reportes', icon: BarChart3, bg: '#ffedd5', fg: '#ea580c' },
+  { href: '/admin/campeonatos', label: 'Eventos', icon: Trophy, bg: '#fee2e2', fg: '#dc2626' },
+  { href: '/admin/usuarios', label: 'Usuarios', icon: Users, bg: '#e2e8f0', fg: '#334155' },
+]
+
+const MENU_CAMPEONATO = [
+  { href: '/admin/campeonatos', label: 'Eventos', icon: Trophy, bg: '#fee2e2', fg: '#dc2626' },
+]
+
+const TABS = [
+  { href: '/admin/dashboard', label: 'Inicio', icon: LayoutGrid },
+  { href: '/admin/alumnos', label: 'Alumnos', icon: GraduationCap },
+  { href: '/admin/asistencia', label: 'Asistencia', icon: ClipboardCheck },
+  { href: '/admin/pagos', label: 'Pagos', icon: CreditCard },
+]
+
+const TUTORIAL_STEPS = [
+  { title: '1 · Toma asistencia', body: 'Entra a Asistencia, elige el turno y marca presente o ausente. Es el primer paso del día.', href: '/admin/asistencia' },
+  { title: '2 · Cobra la mensualidad', body: 'En Pagos registra el cobro o confirma uno pendiente. El sistema asigna número de recibo.', href: '/admin/pagos' },
+  { title: '3 · Entrega el recibo', body: 'Desde el pago cobrado descarga el PDF o envía el aviso por WhatsApp al apoderado.', href: '/admin/pagos' },
+]
+
+function pathActive(pathname, href) {
+  return pathname === href || pathname.startsWith(`${href}/`)
+}
+
+export default function AcademyAdminLayout({ children, title, subtitle, actions }) {
+  const router = useRouter()
+  const pathname = usePathname()
+  const [open, setOpen] = useState(false)
+  const [user, setUser] = useState(null)
+  const [theme, setTheme] = useState('light')
+  const [tutorialStep, setTutorialStep] = useState(null)
+  const [installEvent, setInstallEvent] = useState(null)
+
+  const menu = useMemo(() => (isAdminCampeonato(user) ? MENU_CAMPEONATO : MENU_FULL), [user])
+
+  useEffect(() => {
+    const raw = getCurrentUser()
+    if (raw) {
+      setUser({
+        ...raw,
+        nombre: raw.nombre || raw.nombre_completo || raw.username || 'Admin',
+        rol: typeof raw.rol === 'string' ? raw.rol : raw.rol?.nombre || 'Administrador',
+      })
+    }
+    const stored = localStorage.getItem(THEME_KEY) === 'dark' ? 'dark' : 'light'
+    setTheme(stored)
+    if (!isAdminCampeonato(raw) && localStorage.getItem(TUTORIAL_KEY) !== '1') {
+      setTutorialStep(0)
+    }
+    registerServiceWorker()
+    const onInstall = (e) => {
+      e.preventDefault()
+      setInstallEvent(e)
+    }
+    window.addEventListener('beforeinstallprompt', onInstall)
+    return () => {
+      window.removeEventListener('beforeinstallprompt', onInstall)
+    }
+  }, [])
+
+  useEffect(() => {
+    document.documentElement.setAttribute('data-academy-theme', theme)
+    return () => {
+      document.documentElement.removeAttribute('data-academy-theme')
+    }
+  }, [theme])
+
+  useEffect(() => {
+    function onKey(e) {
+      if (e.key !== '/' || e.metaKey || e.ctrlKey || e.altKey) return
+      const tag = (e.target?.tagName || '').toLowerCase()
+      if (tag === 'input' || tag === 'textarea' || e.target?.isContentEditable) return
+      e.preventDefault()
+      router.push('/admin/alumnos?buscar=1')
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [router])
+
+  function toggleTheme() {
+    const next = theme === 'dark' ? 'light' : 'dark'
+    setTheme(next)
+    localStorage.setItem(THEME_KEY, next)
+    document.documentElement.setAttribute('data-academy-theme', next)
+  }
+
+  async function handleLogout() {
+    await logout()
+    router.push('/login')
+  }
+
+  async function handleInstall() {
+    if (!installEvent) return
+    installEvent.prompt()
+    await installEvent.userChoice
+    setInstallEvent(null)
+  }
+
+  function cerrarTutorial() {
+    localStorage.setItem(TUTORIAL_KEY, '1')
+    setTutorialStep(null)
+  }
+
+  return (
+    <div className="academy-shell">
+      {open && (
+        <div
+          className="academy-overlay"
+          style={{ background: 'rgba(0,0,0,0.55)' }}
+          onClick={() => setOpen(false)}
+        />
+      )}
+
+      <aside className={`academy-sidebar ${open ? 'open' : ''}`}>
+        <div className="academy-brand">
+          <Image src="/logo-transparent.png" alt="ACCTKD" width={38} height={38} />
+          <div>
+            <div className="academy-brand-name">ACCTKD Admin</div>
+            <div className="academy-brand-sub">Tu academia, bajo control</div>
+          </div>
+        </div>
+        <nav className="academy-nav">
+          {menu.map((item) => {
+            const active = pathActive(pathname, item.href)
+            return (
+              <button
+                key={item.href}
+                type="button"
+                className={`academy-nav-item${active ? ' active' : ''}`}
+                onClick={() => { router.push(item.href); setOpen(false) }}
+              >
+                <ModuleIcon icon={item.icon} bg={item.bg} fg={item.fg} beltKnot={item.beltKnot} />
+                <span>{item.label}</span>
+              </button>
+            )
+          })}
+        </nav>
+        <div className="academy-side-user">
+          <div className="academy-side-avatar">{user?.nombre?.[0]?.toUpperCase() || 'A'}</div>
+          <div style={{ minWidth: 0 }}>
+            <div className="academy-side-who">{user?.nombre || 'Admin'}</div>
+            <div className="academy-side-mail">{user?.rol || 'Administrador'}</div>
+          </div>
+        </div>
+        <button type="button" className="academy-nav-item academy-logout" onClick={handleLogout}>
+          <ModuleIcon icon={LogOut} bg="#3f1d1d" fg="#fca5a5" />
+          <span>Cerrar sesión</span>
+        </button>
+      </aside>
+
+      <div className="academy-main">
+        <header className="academy-navbar">
+          <button type="button" className="academy-icon-btn academy-menu-btn" onClick={() => setOpen(true)} aria-label="Abrir menú">
+            <Menu size={18} />
+          </button>
+          <div style={{ flex: 1, minWidth: 0 }}>
+            {title ? <h1>{title}</h1> : null}
+            {subtitle ? <p>{subtitle}</p> : null}
+          </div>
+          <button
+            type="button"
+            className="academy-icon-btn"
+            title="Buscar alumno (atajo /)"
+            onClick={() => router.push('/admin/alumnos?buscar=1')}
+          >
+            <Search size={16} />
+          </button>
+          <button type="button" className="academy-icon-btn" title={theme === 'dark' ? 'Modo claro' : 'Modo oscuro'} onClick={toggleTheme}>
+            {theme === 'dark' ? <Sun size={16} /> : <Moon size={16} />}
+          </button>
+          {installEvent ? (
+            <button type="button" className="academy-icon-btn" title="Instalar app" onClick={handleInstall}>
+              <Download size={16} />
+            </button>
+          ) : null}
+          <button type="button" className="academy-icon-btn" title="Ver tutorial" onClick={() => setTutorialStep(0)}>
+            <Sparkles size={16} />
+          </button>
+          {actions}
+        </header>
+
+        <main className="academy-content">
+          <PreviewDeploymentRedirect />
+          <SupabaseConfigBanner />
+          {children}
+        </main>
+
+        <nav className="academy-tabbar">
+          {TABS.map((tab) => {
+            const Icon = tab.icon
+            const active = pathActive(pathname, tab.href)
+            return (
+              <button
+                key={tab.href}
+                type="button"
+                className={active ? 'active' : ''}
+                onClick={() => router.push(tab.href)}
+              >
+                <Icon size={20} />
+                {tab.label}
+              </button>
+            )
+          })}
+        </nav>
+      </div>
+
+      {tutorialStep != null && (
+        <div className="academy-tutorial-overlay" role="dialog" aria-modal="true" aria-labelledby="tutorial-title">
+          <div className="academy-tutorial-card">
+            <p style={{ fontSize: 11, fontWeight: 700, color: '#9333ea', letterSpacing: 0.4, textTransform: 'uppercase' }}>
+              Tutorial · paso {tutorialStep + 1} de 3
+            </p>
+            <h2 id="tutorial-title" style={{ fontSize: 20, fontWeight: 800, margin: '8px 0 8px' }}>
+              {TUTORIAL_STEPS[tutorialStep].title}
+            </h2>
+            <p style={{ fontSize: 14, color: 'var(--academy-muted)', lineHeight: 1.5 }}>
+              {TUTORIAL_STEPS[tutorialStep].body}
+            </p>
+            <div style={{ display: 'flex', gap: 8, marginTop: 18 }}>
+              <button type="button" className="ios-btn ios-btn-ghost" style={{ flex: 1, height: 42 }} onClick={cerrarTutorial}>
+                Saltar
+              </button>
+              {tutorialStep < 2 ? (
+                <button
+                  type="button"
+                  className="ios-btn ios-btn-primary"
+                  style={{ flex: 1, height: 42 }}
+                  onClick={() => setTutorialStep(tutorialStep + 1)}
+                >
+                  Siguiente
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  className="ios-btn ios-btn-primary"
+                  style={{ flex: 1, height: 42 }}
+                  onClick={() => {
+                    cerrarTutorial()
+                    router.push(TUTORIAL_STEPS[2].href)
+                  }}
+                >
+                  Empezar
+                </button>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  )
+}

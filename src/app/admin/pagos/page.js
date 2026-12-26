@@ -7,13 +7,19 @@ import {
   formatMoney,
   formatFecha,
   formatTelefono,
-  iniciales,
   waLink,
   hoyISO,
   labelConceptoPago,
   etiquetaMetodoVisible,
 } from '@/lib/utils/format'
 import { listarMensualidadesProximasAVencer, DIAS_VENCE_MENSUALIDAD_PRONTO, clasificarCuotaMensualidadVisual, esMensualidadPago } from '@/lib/services/pagoAlerts.service'
+import { SkeletonList } from '@/components/ui/Skeleton'
+import AlumnoAvatar from '@/components/alumnos/AlumnoAvatar'
+import { montoPensionAlumno, tienePensionEspecial } from '@/lib/academia/pension'
+import { actualizarMontoPlan, listarPlanes } from '@/lib/services/alumno.service'
+import { obtenerNumeroRecibo, asegurarNumeroRecibo } from '@/lib/academia/recibo.service'
+import { generarReciboPdf } from '@/lib/academia/recibo-pdf'
+import ReciboPreview from '@/components/pagos/ReciboPreview'
 
 const PRIORIDAD_ESTADO = { vencido: 0, pendiente: 1, pagado: 2, anulado: 3 }
 
@@ -134,6 +140,10 @@ export default function PagosPage() {
   const [alumnos, setAlumnos] = useState([])
   const [loading, setLoading] = useState(true)
   const [showModal, setShowModal] = useState(false)
+  const [wizardPaso, setWizardPaso] = useState(1)
+  const [reciboListo, setReciboListo] = useState(null)
+  const [reciboPdfSaving, setReciboPdfSaving] = useState(false)
+  const reciboPreviewRef = useRef(null)
   const [saving, setSaving] = useState(false)
   const [filtro, setFiltro] = useState('todos')
   const [search, setSearch] = useState('')
@@ -143,6 +153,9 @@ export default function PagosPage() {
   const [cobroSaving, setCobroSaving] = useState(false)
   const [listError, setListError] = useState(null)
   const [proximosVencer, setProximosVencer] = useState([])
+  const [planes, setPlanes] = useState([])
+  const [planDraft, setPlanDraft] = useState({})
+  const [planSaving, setPlanSaving] = useState(null)
   const [mesEstadisticasYm, setMesEstadisticasYm] = useState(() => ymDesdeFechaRef())
   const [form, setForm] = useState({
     id_alumno: '',
@@ -183,8 +196,8 @@ export default function PagosPage() {
     const key = String(form.id_alumno)
     if (planMontoAplicado.current === key) return
     const alum = alumnos.find((a) => String(a.id_alumno) === key)
-    const mPlan = alum?.plan?.monto
-    if (mPlan == null || Number.isNaN(Number(mPlan))) return
+    const mPlan = montoPensionAlumno(alum)
+    if (!mPlan) return
     planMontoAplicado.current = key
     setForm((prev) => ({ ...prev, monto: Number(mPlan) }))
   }, [form.id_alumno, alumnos])
@@ -200,15 +213,18 @@ export default function PagosPage() {
         return
       }
       const selPagos =
-        '*, alumno:id_alumno(nombres, apellidos, dni, telefono), sede:id_sede(nombre), concepto_pago(nombre), metodo_cat:metodo_pago!id_metodo(nombre)'
-      const [{ data: pagosData, error: errPagos }, { data: alumnosData, error: errAlum }] = await Promise.all([
+        '*, alumno:id_alumno(id_alumno, nombres, apellidos, dni, telefono, foto_url, codigo_alumno), sede:id_sede(nombre), concepto_pago(nombre), metodo_cat:metodo_pago!id_metodo(nombre)'
+      const [{ data: pagosData, error: errPagos }, { data: alumnosData, error: errAlum }, planesData] = await Promise.all([
         supabase.from('pago').select(selPagos).order('fecha_pago', { ascending: false }).limit(500),
         supabase
           .from('alumno')
-          .select('id_alumno, nombres, apellidos, dni, estado, telefono, id_sede, plan:id_plan(id_plan, nombre, monto)')
+          .select('id_alumno, nombres, apellidos, dni, estado, telefono, id_sede, monto_mensualidad, plan:id_plan(id_plan, nombre, monto)')
           .neq('estado', 'retirado')
           .order('apellidos'),
+        listarPlanes().catch(() => []),
       ])
+      setPlanes(planesData || [])
+      setPlanDraft(Object.fromEntries((planesData || []).map((p) => [p.id_plan, String(p.monto)])))
       if (errPagos) {
         console.error(errPagos)
         const retry = await supabase
@@ -227,9 +243,17 @@ export default function PagosPage() {
         setPagos(pagosData || [])
       }
       if (errAlum) {
-        console.error(errAlum)
-        setListError((prev) => (prev ? `${prev}; ` : '') + (errAlum.message || 'Error al cargar alumnos'))
-        setAlumnos([])
+        const retryAlum = await supabase
+          .from('alumno')
+          .select('id_alumno, nombres, apellidos, dni, estado, telefono, id_sede, plan:id_plan(id_plan, nombre, monto)')
+          .neq('estado', 'retirado')
+          .order('apellidos')
+        if (!retryAlum.error) setAlumnos(retryAlum.data || [])
+        else {
+          console.error(errAlum)
+          setListError((prev) => (prev ? `${prev}; ` : '') + (errAlum.message || 'Error al cargar alumnos'))
+          setAlumnos([])
+        }
       } else {
         setAlumnos(alumnosData || [])
       }
@@ -251,6 +275,18 @@ export default function PagosPage() {
 
   async function handleSave(e) {
     e.preventDefault()
+    if (wizardPaso < 3) {
+      if (wizardPaso === 1 && !form.id_alumno) {
+        alert('Elige un alumno para continuar.')
+        return
+      }
+      if (wizardPaso === 2 && !(parseFloat(form.monto) > 0)) {
+        alert('Indica un monto válido.')
+        return
+      }
+      setWizardPaso((p) => p + 1)
+      return
+    }
     if (!supabase) {
       alert('Supabase no está configurado.')
       return
@@ -261,6 +297,7 @@ export default function PagosPage() {
       const alum = alumnos.find((a) => a.id_alumno === idAl)
       const sb = getSupabase()
       const { id_concepto, id_metodo } = await idsConceptoMetodoPagos(sb, form.concepto, form.metodo_pago)
+      const numero = await obtenerNumeroRecibo()
       const payload = {
         id_alumno: idAl,
         id_sede: alum?.id_sede ?? 1,
@@ -275,11 +312,16 @@ export default function PagosPage() {
         id_plan: alum?.plan?.id_plan ?? null,
         id_concepto,
         id_metodo,
-        numero_recibo: null,
+        numero_recibo: numero,
       }
-      const { error } = await sb.from('pago').insert(payload)
+      const { data, error } = await sb
+        .from('pago')
+        .insert(payload)
+        .select('*, alumno:id_alumno(id_alumno, nombres, apellidos, dni, telefono, foto_url, codigo_alumno), sede:id_sede(nombre), concepto_pago(nombre), metodo_cat:metodo_pago!id_metodo(nombre)')
+        .single()
       if (error) throw error
       setShowModal(false)
+      setReciboListo(data)
       fetchAll()
     } catch (err) {
       alert('Error: ' + (err.message || err))
@@ -319,6 +361,14 @@ export default function PagosPage() {
         })
         .eq('id_pago', cobroSheet.id_pago)
       if (error) throw error
+      const numero = await asegurarNumeroRecibo(cobroSheet)
+      setReciboListo({
+        ...cobroSheet,
+        estado: 'pagado',
+        fecha_pago: cobroFecha,
+        metodo_pago: cobroMetodo,
+        numero_recibo: numero,
+      })
       setCobroSheet(null)
       await fetchAll()
     } catch (err) {
@@ -396,7 +446,7 @@ export default function PagosPage() {
           className="ios-btn ios-btn-primary"
           style={{ height: 38, padding: '0 16px', fontSize: 14 }}
           type="button"
-          onClick={() => setShowModal(true)}
+          onClick={() => { setWizardPaso(1); setShowModal(true) }}
         >
           <span className="material-symbols-rounded" style={{ fontSize: 18 }}>add</span>
           <span className="hidden sm:inline">Registrar pago</span>
@@ -404,6 +454,45 @@ export default function PagosPage() {
       }
     >
       <div style={{ maxWidth: 1180, margin: '0 auto' }}>
+        {planes.length ? (
+          <div className="academy-card" style={{ marginBottom: 14 }}>
+            <p style={{ fontSize: 14, fontWeight: 700, marginBottom: 4 }}>Precios de los planes</p>
+            <p style={{ fontSize: 12, color: 'var(--academy-muted, var(--label3))', marginBottom: 10 }}>
+              Si cambias un plan, se actualizan las pensiones pendientes de los alumnos que usan ese precio.
+            </p>
+            {planes.map((p) => (
+              <div key={p.id_plan} style={{ display: 'flex', gap: 8, alignItems: 'center', marginBottom: 8, flexWrap: 'wrap' }}>
+                <span style={{ flex: '1 1 180px', fontSize: 13, fontWeight: 600 }}>{p.nombre}</span>
+                <input
+                  type="number"
+                  min="1"
+                  step="0.01"
+                  value={planDraft[p.id_plan] ?? ''}
+                  onChange={(e) => setPlanDraft((prev) => ({ ...prev, [p.id_plan]: e.target.value }))}
+                  style={{ width: 110, height: 36, borderRadius: 10, border: '1px solid var(--separator)', padding: '0 8px' }}
+                />
+                <button
+                  type="button"
+                  className="ios-chip"
+                  disabled={planSaving === p.id_plan}
+                  onClick={async () => {
+                    setPlanSaving(p.id_plan)
+                    try {
+                      await actualizarMontoPlan(p.id_plan, planDraft[p.id_plan])
+                      await fetchAll()
+                    } catch (err) {
+                      alert(err?.message || 'No se pudo guardar el plan')
+                    } finally {
+                      setPlanSaving(null)
+                    }
+                  }}
+                >
+                  Guardar
+                </button>
+              </div>
+            ))}
+          </div>
+        ) : null}
         {listError && (
           <div
             role="alert"
@@ -601,20 +690,7 @@ export default function PagosPage() {
 
         <div className="ios-form-section" style={{ padding: 0 }}>
           {loading ? (
-            <div className="ios-empty">
-              <div
-                style={{
-                  width: 28,
-                  height: 28,
-                  borderRadius: '50%',
-                  border: '2.5px solid var(--red)',
-                  borderTopColor: 'transparent',
-                  margin: '0 auto 10px',
-                  animation: 'spin 0.8s linear infinite',
-                }}
-              />
-              Cargando pagos…
-            </div>
+            <SkeletonList rows={7} />
           ) : filtradosOrdenados.length === 0 ? (
             <div className="ios-empty">
               <span className="material-symbols-rounded ios-empty-icon">payments</span>
@@ -628,7 +704,6 @@ export default function PagosPage() {
             <div>
               {filtradosOrdenados.map((p) => {
                 const a = p.alumno
-                const ini = iniciales(a?.nombres, a?.apellidos)
                 const monto = parseFloat(p.monto_final || p.monto)
                 const mesLbl = labelMesCorrespondiente(p.mes_correspondiente)
                 const badgeSt = badgeCuotaMensualidadOPorEstado(p)
@@ -675,7 +750,7 @@ export default function PagosPage() {
                       role="group"
                       aria-label={`Pago ${p.id_pago} · ${labelConceptoPago(p)}`}
                     >
-                      <div className="ios-avatar">{ini}</div>
+                      <AlumnoAvatar alumno={a} />
                       <div style={{ minWidth: 0 }}>
                         <div className="ios-hstack" style={{ gap: 8, marginBottom: 2 }}>
                           <p className="truncate-1" style={{ fontSize: 15, fontWeight: 600, letterSpacing: -0.2 }}>
@@ -758,6 +833,23 @@ export default function PagosPage() {
                           <span className={`hidden sm:inline-flex ios-badge ${badgeSt.cls}`} style={{ marginTop: 6 }}>
                             {badgeSt.txt}
                           </span>
+                          {p.estado === 'pagado' ? (
+                            <button
+                              type="button"
+                              className="ios-btn ios-btn-ghost"
+                              style={{ height: 32, fontSize: 12, marginTop: 6 }}
+                              onClick={async () => {
+                                try {
+                                  const numero = await asegurarNumeroRecibo(p)
+                                  setReciboListo({ ...p, numero_recibo: numero })
+                                } catch (err) {
+                                  alert('No se pudo generar el recibo: ' + (err.message || err))
+                                }
+                              }}
+                            >
+                              Recibo PDF
+                            </button>
+                          ) : null}
                         </div>
                       </div>
                     </div>
@@ -888,7 +980,7 @@ export default function PagosPage() {
                   Registrar cobro
                 </h2>
                 <p style={{ fontSize: 12, color: 'var(--label3)', marginTop: 4, lineHeight: 1.35 }}>
-                  Indica medio (Yape, transferencia o efectivo) al guardar el cobro. Elige el alumno y el período cubierto.
+                  Paso {wizardPaso} de 3 · {wizardPaso === 1 ? 'Elige el alumno' : wizardPaso === 2 ? 'Concepto y monto' : 'Método y confirmación'}
                 </p>
               </div>
               <button
@@ -931,10 +1023,11 @@ export default function PagosPage() {
                     <li>
                       Estado <strong>Pagado</strong>
                     </li>
-                    <li>Monto sugerido = precio del plan del alumno (editable)</li>
+                    <li>Monto sugerido = pensión del alumno o precio del plan (editable)</li>
                   </ul>
                 </div>
 
+                {wizardPaso === 1 && (
                 <PagoFormSection titulo="Alumno">
                   <PagoRow label="Seleccionar *">
                     <select
@@ -950,14 +1043,17 @@ export default function PagosPage() {
                       ))}
                     </select>
                   </PagoRow>
-                  {alumSel?.plan ? (
+                  {alumSel ? (
                     <div style={{ padding: '6px 16px 12px', fontSize: 12, color: 'var(--label3)' }}>
-                      Plan <strong style={{ color: 'var(--label)' }}>{alumSel.plan.nombre}</strong> · sugerido{' '}
-                      <strong>{formatMoney(alumSel.plan.monto)}</strong>
+                      Plan <strong style={{ color: 'var(--label)' }}>{alumSel.plan?.nombre || 'sin plan'}</strong> · sugerido{' '}
+                      <strong>{formatMoney(montoPensionAlumno(alumSel))}</strong>
+                      {tienePensionEspecial(alumSel) ? ' · pensión especial' : ''}
                     </div>
                   ) : null}
                 </PagoFormSection>
+                )}
 
+                {wizardPaso === 2 && (
                 <PagoFormSection titulo="Detalle del pago">
                   <PagoRow label="Concepto">
                     <input
@@ -998,6 +1094,12 @@ export default function PagosPage() {
                       }
                     />
                   </PagoRow>
+                </PagoFormSection>
+                )}
+
+                {wizardPaso === 3 && (
+                <>
+                <PagoFormSection titulo="Cobro">
                   <PagoRow label="Fecha pago *">
                     <input
                       type="date"
@@ -1041,6 +1143,8 @@ export default function PagosPage() {
                     />
                   </div>
                 </PagoFormSection>
+                </>
+                )}
               </div>
 
               <div
@@ -1058,11 +1162,16 @@ export default function PagosPage() {
                   gap: 10,
                 }}
               >
-                <button type="button" onClick={() => setShowModal(false)} className="ios-btn ios-btn-ghost" style={{ flex: 1, height: 46 }}>
-                  Cancelar
+                <button
+                  type="button"
+                  onClick={() => (wizardPaso > 1 ? setWizardPaso((p) => p - 1) : setShowModal(false))}
+                  className="ios-btn ios-btn-ghost"
+                  style={{ flex: 1, height: 46 }}
+                >
+                  {wizardPaso > 1 ? 'Atrás' : 'Cancelar'}
                 </button>
                 <button type="submit" disabled={saving} className="ios-btn ios-btn-primary" style={{ flex: 2, height: 46 }}>
-                  {saving ? 'Guardando…' : 'Guardar cobro'}
+                  {saving ? 'Guardando…' : wizardPaso < 3 ? 'Siguiente' : 'Guardar cobro'}
                 </button>
               </div>
             </form>
@@ -1147,6 +1256,66 @@ export default function PagosPage() {
                 onClick={ejecutarCobroPendiente}
               >
                 {cobroSaving ? 'Guardando…' : 'Confirmar pago'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {reciboListo && (
+        <div
+          className="ios-sheet-overlay anim-fade-in flex items-end sm:items-center justify-center p-0 sm:p-5"
+          style={{ zIndex: 130 }}
+          onClick={() => setReciboListo(null)}
+        >
+          <div
+            className="ios-sheet anim-fade-up w-full sm:max-w-[420px] sm:!rounded-[28px]"
+            style={{ background: '#fff', padding: 22 }}
+            onClick={(e) => e.stopPropagation()}
+            role="dialog"
+            aria-modal="true"
+          >
+            <p style={{ fontSize: 12, fontWeight: 700, color: '#16a34a', marginBottom: 10 }}>Recibo de pago</p>
+            <ReciboPreview ref={reciboPreviewRef} pago={reciboListo} academiaNombre={academiaNombre} />
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 8, marginTop: 18 }}>
+              <button
+                type="button"
+                className="ios-btn ios-btn-primary"
+                style={{ height: 44 }}
+                disabled={reciboPdfSaving}
+                onClick={async () => {
+                  setReciboPdfSaving(true)
+                  try {
+                    await generarReciboPdf(reciboListo, {
+                      academiaNombre,
+                      element: reciboPreviewRef.current,
+                    })
+                  } catch (err) {
+                    console.error(err)
+                    window.alert(err?.message || 'No se pudo generar el PDF del recibo.')
+                  } finally {
+                    setReciboPdfSaving(false)
+                  }
+                }}
+              >
+                {reciboPdfSaving ? 'Generando PDF…' : 'Descargar recibo PDF'}
+              </button>
+              {reciboListo.alumno?.telefono ? (
+                <a
+                  href={waLink(
+                    reciboListo.alumno.telefono,
+                    `Hola, te enviamos el recibo ${reciboListo.numero_recibo || ''} de ${academiaNombre} por ${formatMoney(parseFloat(reciboListo.monto_final || reciboListo.monto))}. ¡Gracias!`,
+                  )}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="ios-btn ios-btn-ghost"
+                  style={{ height: 44, textDecoration: 'none' }}
+                >
+                  Enviar por WhatsApp
+                </a>
+              ) : null}
+              <button type="button" className="ios-btn ios-btn-ghost" style={{ height: 44 }} onClick={() => setReciboListo(null)}>
+                Listo
               </button>
             </div>
           </div>

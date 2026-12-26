@@ -9,20 +9,18 @@ import {
   listarAsistenciaRangoTodosLosTurnos,
   marcarAsistencia,
   marcarTodosPresentes,
+  quitarAsistencia,
+  buscarAlumnosParaAsistencia,
   ESTADOS,
   turnoTieneSesionEsteDia,
   inicioSemanaLunesISO,
   finSemanaDomingoISO,
   rangoMesContainingISO,
 } from '@/lib/services/asistencia.service'
-import { iniciales, formatFechaLarga, formatFecha, hoyISO, DIAS_SEMANA } from '@/lib/utils/format'
-
-const OPCIONES_ESTADO = [
-  { id: ESTADOS.PRESENTE, label: 'P', help: 'Presente' },
-  { id: ESTADOS.AUSENTE, label: 'A', help: 'Ausente' },
-  { id: ESTADOS.JUSTIFICADA, label: 'J', help: 'Justificada' },
-  { id: ESTADOS.RECUPERACION, label: 'R', help: 'Recuperación' },
-]
+import { formatFechaLarga, formatFecha, hoyISO, DIAS_SEMANA } from '@/lib/utils/format'
+import BeltIcon from '@/components/ui/BeltIcon'
+import { etiquetaCinturon } from '@/lib/academia/cinturon'
+import AlumnoAvatar from '@/components/alumnos/AlumnoAvatar'
 
 const MODOS_VISTA = [
   { id: 'dia', label: 'Día' },
@@ -136,20 +134,35 @@ export default function AsistenciaPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [turnos.length, fecha, fechaDesdeRango, fechaHastaRango, modoVista, valorTurno])
 
-  async function cargar() {
+  useEffect(() => {
+    function alVolver() {
+      if (document.visibilityState === 'visible') cargar({ silencioso: true })
+    }
+    window.addEventListener('focus', alVolver)
+    document.addEventListener('visibilitychange', alVolver)
+    return () => {
+      window.removeEventListener('focus', alVolver)
+      document.removeEventListener('visibilitychange', alVolver)
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [turnos.length, fecha, fechaDesdeRango, fechaHastaRango, modoVista, valorTurno])
+
+  async function cargar({ silencioso = false } = {}) {
     if (!turnos.length) {
       setLoading(false)
       return
     }
 
     const { desde, hasta } = periodoCalculado
-    setLoading(true)
-    setToast('')
-    setBloquesDia(null)
-    setMatrizSingle(null)
-    setMatricesTodos(null)
-    setClaseSingle(null)
-    setFilasSingle([])
+    if (!silencioso) {
+      setLoading(true)
+      setToast('')
+      setBloquesDia(null)
+      setMatrizSingle(null)
+      setMatricesTodos(null)
+      setClaseSingle(null)
+      setFilasSingle([])
+    }
     try {
       if (modoVista === 'dia') {
         if (idsTurnos.esTodos) {
@@ -205,9 +218,27 @@ export default function AsistenciaPage() {
         ),
       )
     }
+    const filaActual = (!idsTurnos.esTodos ? filasSingle : (bloquesDia || []).find((bl) => bl.clase?.id_clase === idClase)?.filas || [])
+      .find((f) => f.alumno.id_alumno === idAlumno)
+    const quitarVisita = estado === ESTADOS.AUSENTE && filaActual?.visita
+
     try {
-      await marcarAsistencia({ idClase, idAlumno, estado })
-      mostrarToast('Guardado')
+      if (quitarVisita) {
+        await quitarAsistencia({ idClase, idAlumno })
+        const sacar = (prev) => prev.filter((f) => f.alumno.id_alumno !== idAlumno)
+        if (!idsTurnos.esTodos && modoVista === 'dia') setFilasSingle(sacar)
+        if (bloquesDia?.length && idsTurnos.esTodos) {
+          setBloquesDia(
+            bloquesDia.map((bl) =>
+              bl.clase?.id_clase === idClase ? { ...bl, filas: sacar(bl.filas || []) } : bl,
+            ),
+          )
+        }
+        mostrarToast('Quitado de la lista')
+      } else {
+        await marcarAsistencia({ idClase, idAlumno, estado })
+        mostrarToast('Guardado')
+      }
     } catch (e) {
       console.error(e)
       mostrarToast('Error al guardar')
@@ -321,7 +352,7 @@ export default function AsistenciaPage() {
       : true
 
   return (
-    <AdminLayout title="Asistencia" subtitle={`${textoPeriodoLinea.charAt(0).toUpperCase() + textoPeriodoLinea.slice(1)} · filtros inferiores`}>
+    <AdminLayout title="Asistencia" subtitle={`${textoPeriodoLinea.charAt(0).toUpperCase() + textoPeriodoLinea.slice(1)} · toca el círculo para marcar quién vino`}>
       <div style={{ maxWidth: 1180, margin: '0 auto' }}>
         {(initError || toast) && (
           <div
@@ -340,33 +371,26 @@ export default function AsistenciaPage() {
           </div>
         )}
 
+        <p style={{ fontSize: 13, color: 'var(--academy-muted, var(--label3))', lineHeight: 1.4, marginBottom: 10 }}>
+          Toca el círculo si vino. Un niño nuevo de este horario aparece solo. Si vino a recuperar, agrégalo en la clase.
+        </p>
+
         <div className="ios-form-section" style={{ marginBottom: 14 }}>
           <div className="ios-form-row" style={{ alignItems: 'center' }}>
-            <span className="ios-form-row-label">Filtrar período</span>
-            <div style={{ flex: 1, display: 'flex', gap: 6, flexWrap: 'wrap', justifyContent: 'flex-end' }}>
+            <div style={{ flex: 1, display: 'flex', gap: 6, flexWrap: 'wrap' }}>
               <button type="button" className={`ios-chip ${modoVista === 'dia' ? 'active' : ''}`} onClick={() => setModoVista('dia')}>
-                Por día
+                Día
               </button>
               <button type="button" className={`ios-chip ${modoVista === 'semana' ? 'active' : ''}`} onClick={() => setModoVista('semana')}>
-                Por semana
+                Semana
               </button>
               <button type="button" className={`ios-chip ${modoVista === 'mes' ? 'active' : ''}`} onClick={() => setModoVista('mes')}>
-                Por mes
+                Mes
               </button>
               <button type="button" className={`ios-chip ${modoVista === 'rango' ? 'active' : ''}`} onClick={() => setModoVista('rango')}>
-                Rango libre
+                Rango
               </button>
             </div>
-          </div>
-          <div className="ios-form-row" style={{ borderTop: '0.5px solid var(--separator)', marginTop: 6, paddingTop: 8 }}>
-            <span style={{ flex: '1 1 100%', fontSize: 13, fontWeight: 700, color: 'var(--label)' }}>
-              De <strong style={{ letterSpacing: 0 }}>{periodoCalculado.desde}</strong> a{' '}
-              <strong style={{ letterSpacing: 0 }}>{periodoCalculado.hasta}</strong>
-              {modoVista === 'dia' ? ' (un día)' : ''}
-              {modoVista === 'semana' ? ' (lunes–domingo de la fecha de referencia)' : ''}
-              {modoVista === 'mes' ? ' (mes natural de la referencia)' : ''}
-              {modoVista === 'rango' ? ' (entre las dos fechas que elijas)' : ''}
-            </span>
           </div>
           {modoVista === 'rango' && (
             <>
@@ -387,12 +411,11 @@ export default function AsistenciaPage() {
             </div>
           )}
           <div className="ios-form-row" style={{ flexWrap: 'wrap', gap: 8 }}>
-            <span style={{ flex: '1 1 160px', fontSize: 12, color: 'var(--label3)', lineHeight: 1.5 }}>
-              Atajo: fecha de referencia usa <strong>hoy</strong> al entrar en la página. Con «Todos los horarios» verás cada turno del mismo día /
-              período en bloques seguidos.
-            </span>
             <button type="button" className="ios-chip" style={{ flexShrink: 0 }} onClick={() => setFecha(hoyISO())}>
-              Hoy como referencia
+              Ir a hoy
+            </button>
+            <button type="button" className="ios-chip" style={{ flexShrink: 0 }} onClick={() => cargar()}>
+              Actualizar lista
             </button>
           </div>
         </div>
@@ -436,17 +459,23 @@ export default function AsistenciaPage() {
             </div>
             <div style={{ display: 'flex', gap: 8, marginBottom: 12, alignItems: 'center' }}>
               <span style={{ fontSize: 12, color: 'var(--label3)', fontWeight: 600 }}>
-                Asistencia real:{' '}
-                <strong style={{ color: 'var(--label)' }}>{diaValidoUnTurno ? `${resumenFilasLocal.pct}%` : '—'}</strong>
+                {diaValidoUnTurno ? `${resumenFilasLocal.p + resumenFilasLocal.rec} de ${resumenFilasLocal.total} vinieron` : '—'}
               </span>
               <div style={{ flex: 1 }} />
+              <button
+                className="ios-chip"
+                onClick={() => cargar()}
+                disabled={loading}
+              >
+                Actualizar lista
+              </button>
               <button
                 className="ios-chip"
                 onClick={() => claseSingle && marcarTodosBloque(claseSingle.id_clase, filasSingle)}
                 disabled={!filasSingle.length || loading || !diaValidoUnTurno}
                 style={{ background: '#059669', color: '#fff', fontWeight: 600 }}
               >
-                Todos presentes (este turno)
+                Todos vinieron
               </button>
             </div>
           </>
@@ -477,7 +506,7 @@ export default function AsistenciaPage() {
         {/* evita doble estadística en día+todos */}
         {modoVista === 'dia' && idsTurnos.esTodos && bloquesDia?.length ? (
           <p style={{ fontSize: 12, color: 'var(--label3)', marginBottom: 12 }}>
-            Varios horarios este día · puedes pasar lista en cada bloque por separado.
+            Clases de hoy. Pasa lista en cada horario.
           </p>
         ) : null}
 
@@ -519,6 +548,14 @@ export default function AsistenciaPage() {
                   savingKey={savingKey}
                   onEstado={(idAlum, est) => cambiarEstado(idAlum, est, bl.clase?.id_clase)}
                   onTodosPresentes={() => marcarTodosBloque(bl.clase?.id_clase, bl.filas)}
+                  onAgregar={async (alumno, comoRecuperacion) => {
+                    await cambiarEstado(
+                      alumno.id_alumno,
+                      comoRecuperacion ? ESTADOS.RECUPERACION : ESTADOS.PRESENTE,
+                      bl.clase?.id_clase,
+                    )
+                    await cargar()
+                  }}
                 />
               ))
             )
@@ -533,15 +570,28 @@ export default function AsistenciaPage() {
               <p>No hay alumnos asignados a este turno</p>
             </div>
           ) : modoVista === 'dia' && idsTurnos.esTodos === false ? (
-            filasSingle.map((f, i) => (
-              <FilaAsistencia
-                key={f.alumno.id_alumno}
-                index={i + 1}
-                fila={f}
-                saving={savingKey === `${claseSingle?.id_clase}-${f.alumno.id_alumno}`}
-                onEstado={(est) => cambiarEstado(f.alumno.id_alumno, est, claseSingle?.id_clase)}
+            <>
+              <AgregarAlumnoClase
+                idTurno={idsTurnos.idTurno}
+                idsEnLista={filasSingle.map((f) => f.alumno.id_alumno)}
+                onAgregar={async (alumno, comoRecuperacion) => {
+                  await cambiarEstado(
+                    alumno.id_alumno,
+                    comoRecuperacion ? ESTADOS.RECUPERACION : ESTADOS.PRESENTE,
+                    claseSingle?.id_clase,
+                  )
+                  await cargar()
+                }}
               />
-            ))
+              {filasSingle.map((f) => (
+                <FilaAsistencia
+                  key={f.alumno.id_alumno}
+                  fila={f}
+                  saving={savingKey === `${claseSingle?.id_clase}-${f.alumno.id_alumno}`}
+                  onEstado={(est) => cambiarEstado(f.alumno.id_alumno, est, claseSingle?.id_clase)}
+                />
+              ))}
+            </>
           ) : idsTurnos.esTodos && matricesTodos?.length ? (
             matricesTodos.map((matBloc) => <TablaMatrizTurno key={`t-${matBloc.turno?.id_turno}-${matBloc.fechaDesde}`} bloc={matBloc} />)
           ) : !idsTurnos.esTodos && matrizSingle ? (
@@ -587,7 +637,7 @@ function Stat({ label, valor, color }) {
   )
 }
 
-function BloqueDiaTurno({ bloque, savingKey, onEstado, onTodosPresentes }) {
+function BloqueDiaTurno({ bloque, savingKey, onEstado, onTodosPresentes, onAgregar }) {
   const t = bloque.turno
   const filas = bloque.filas || []
 
@@ -621,22 +671,26 @@ function BloqueDiaTurno({ bloque, savingKey, onEstado, onTodosPresentes }) {
           {horario(t)} · {diasDeTurno(t)}
         </span>
         <div style={{ flex: 1 }} />
-        <span style={{ fontSize: 12, color: 'var(--label3)' }}>
-          Lista: presentes ~{res.pct}% ({res.total} alumnos)
+        <span style={{ fontSize: 13, fontWeight: 700, color: res.p + res.rec === res.total && res.total > 0 ? '#059669' : '#dc2626' }}>
+          {res.p + res.rec} de {res.total} vinieron
         </span>
         <button type="button" className="ios-chip" style={{ background: '#059669', color: '#fff', fontWeight: 600 }} onClick={onTodosPresentes}>
-          Todos presentes
+          Todos vinieron
         </button>
       </div>
+      <AgregarAlumnoClase
+        idTurno={t?.id_turno}
+        idsEnLista={filas.map((f) => f.alumno.id_alumno)}
+        onAgregar={onAgregar}
+      />
       {filas.length === 0 ? (
         <div className="ios-empty">
           <p style={{ padding: '12px 16px', fontSize: 13 }}>Sin alumnos en este turno.</p>
         </div>
       ) : (
-        filas.map((f, i) => (
+        filas.map((f) => (
           <FilaAsistencia
             key={f.alumno.id_alumno}
-            index={i + 1}
             fila={f}
             saving={savingKey === `${bloque.clase?.id_clase}-${f.alumno.id_alumno}`}
             onEstado={(est) => onEstado(f.alumno.id_alumno, est)}
@@ -746,45 +800,177 @@ function TablaMatrizTurno({ bloc }) {
   )
 }
 
-function FilaAsistencia({ index, fila, saving, onEstado }) {
+function FilaAsistencia({ fila, saving, onEstado }) {
   const a = fila.alumno
   const grado = a.grado
+  const vino = fila.estado === ESTADOS.PRESENTE || fila.estado === ESTADOS.RECUPERACION
+  const nombre = `${a.nombres || ''} ${a.apellidos || ''}`.trim()
   return (
-    <div className="ios-data-row" style={{ cursor: 'default' }}>
-      <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-        <span style={{ fontSize: 11, color: 'var(--label3)', width: 20, textAlign: 'right' }}>{index}</span>
-        <div
-          className="ios-avatar"
-          style={
-            grado?.color_cinturon ? { background: `linear-gradient(135deg, ${grado.color_cinturon}, rgba(0,0,0,0.5))` } : undefined
-          }
-        >
-          {iniciales(a.nombres, a.apellidos)}
+    <div className="academy-asistencia-row">
+      <AlumnoAvatar alumno={a} />
+      <div style={{ minWidth: 0 }}>
+        <p style={{ fontSize: 15, fontWeight: 700, color: 'var(--label)', lineHeight: 1.25 }}>
+          {nombre}
+        </p>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginTop: 4, flexWrap: 'wrap' }}>
+          {grado ? (
+            <span className="academy-belt-inline">
+              <BeltIcon grado={grado} size={36} title={etiquetaCinturon(grado)} />
+              <span>{etiquetaCinturon(grado)}</span>
+            </span>
+          ) : (
+            <span style={{ fontSize: 11, color: 'var(--label3)' }}>Sin cinta</span>
+          )}
+          {fila.visita || fila.estado === ESTADOS.RECUPERACION ? (
+            <span style={{ fontSize: 11, fontWeight: 700, color: '#1d4ed8' }}>Recuperación</span>
+          ) : null}
+          {fila.estado === ESTADOS.JUSTIFICADA ? (
+            <span style={{ fontSize: 11, fontWeight: 700, color: '#b45309' }}>Justificada</span>
+          ) : null}
+          {a.estado === 'prueba' ? (
+            <span style={{ fontSize: 11, fontWeight: 700, color: '#8A5700' }}>Prueba</span>
+          ) : null}
+        </div>
+        <div style={{ display: 'flex', gap: 8, marginTop: 6 }}>
+          <button
+            type="button"
+            className="ios-chip"
+            disabled={saving}
+            onClick={() => onEstado(fila.estado === ESTADOS.JUSTIFICADA ? ESTADOS.AUSENTE : ESTADOS.JUSTIFICADA)}
+            style={{ height: 26, fontSize: 11, padding: '0 8px' }}
+          >
+            Justificar
+          </button>
+          {!fila.visita ? (
+            <button
+              type="button"
+              className="ios-chip"
+              disabled={saving}
+              onClick={() => onEstado(fila.estado === ESTADOS.RECUPERACION ? ESTADOS.PRESENTE : ESTADOS.RECUPERACION)}
+              style={{ height: 26, fontSize: 11, padding: '0 8px' }}
+            >
+              Recuperó
+            </button>
+          ) : (
+            <button
+              type="button"
+              className="ios-chip"
+              disabled={saving}
+              onClick={() => onEstado(ESTADOS.AUSENTE)}
+              style={{ height: 26, fontSize: 11, padding: '0 8px' }}
+            >
+              Quitar
+            </button>
+          )}
         </div>
       </div>
-      <div style={{ minWidth: 0 }}>
-        <p className="truncate-1" style={{ fontSize: 15, fontWeight: 600, color: 'var(--label)' }}>
-          {a.apellidos}, {a.nombres}
-        </p>
-        <p className="truncate-1" style={{ fontSize: 11, color: 'var(--label3)', marginTop: 2 }}>
-          {a.codigo_alumno || '—'}
-          {grado?.nombre ? ` · ${grado.nombre}` : ''}
-        </p>
-      </div>
-      <div className="ios-segmented" style={{ opacity: saving ? 0.5 : 1 }}>
-        {OPCIONES_ESTADO.map((o) => (
-          <button
-            key={o.id}
-            type="button"
-            className={`ios-segmented-item ${o.id} ${fila.estado === o.id ? 'active' : ''}`}
-            onClick={() => onEstado(o.id)}
-            title={o.help}
-            disabled={saving}
-          >
-            {o.label}
-          </button>
-        ))}
-      </div>
+      <button
+        type="button"
+        aria-label={vino ? 'Quitar asistencia' : 'Marcar que vino'}
+        disabled={saving}
+        onClick={() => onEstado(vino ? ESTADOS.AUSENTE : ESTADOS.PRESENTE)}
+        style={{
+          width: 40,
+          height: 40,
+          borderRadius: 999,
+          border: vino ? 'none' : '2px solid #cbd5e1',
+          background: vino ? '#16a34a' : '#fff',
+          color: '#fff',
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'center',
+          cursor: saving ? 'wait' : 'pointer',
+          flexShrink: 0,
+          opacity: saving ? 0.5 : 1,
+        }}
+      >
+        {vino ? <span className="material-symbols-rounded" style={{ fontSize: 22 }}>check</span> : null}
+      </button>
+    </div>
+  )
+}
+
+function AgregarAlumnoClase({ idTurno, idsEnLista, onAgregar }) {
+  const [abierto, setAbierto] = useState(false)
+  const [q, setQ] = useState('')
+  const [hits, setHits] = useState([])
+  const [buscando, setBuscando] = useState(false)
+  const idsKey = (idsEnLista || []).join(',')
+
+  const puedeBuscar = abierto && q.trim().length >= 2
+
+  useEffect(() => {
+    if (!puedeBuscar) return undefined
+    let cancelled = false
+    const ids = new Set(idsKey ? idsKey.split(',').map(Number) : [])
+    const t = setTimeout(() => {
+      setBuscando(true)
+      buscarAlumnosParaAsistencia(q).then((rows) => {
+        if (!cancelled) setHits((rows || []).filter((a) => !ids.has(a.id_alumno)))
+      }).catch(() => {
+        if (!cancelled) setHits([])
+      }).finally(() => {
+        if (!cancelled) setBuscando(false)
+      })
+    }, 200)
+    return () => {
+      cancelled = true
+      clearTimeout(t)
+    }
+  }, [puedeBuscar, q, idsKey])
+
+  return (
+    <div style={{ padding: '10px 14px', borderBottom: '0.5px solid var(--separator)' }}>
+      {!abierto ? (
+        <button type="button" className="ios-chip" onClick={() => setAbierto(true)}>
+          + Agregar alumno
+        </button>
+      ) : (
+        <div>
+          <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+            <input
+              value={q}
+              onChange={(e) => setQ(e.target.value)}
+              placeholder="Buscar por nombre o código"
+              style={{ flex: 1, height: 36, borderRadius: 10, border: '1px solid var(--separator)', padding: '0 10px' }}
+            />
+            <button type="button" className="ios-chip" onClick={() => { setAbierto(false); setQ('') }}>Cerrar</button>
+          </div>
+          <p style={{ fontSize: 12, color: 'var(--label3)', marginTop: 6 }}>
+            Búscalo por nombre. Si es de otro horario, queda como recuperación.
+          </p>
+          {puedeBuscar && buscando ? <p style={{ fontSize: 12, marginTop: 8 }}>Buscando…</p> : null}
+          {(puedeBuscar ? hits : []).map((a) => {
+            const otroTurno = a.id_turno && Number(a.id_turno) !== Number(idTurno)
+            return (
+              <button
+                key={a.id_alumno}
+                type="button"
+                onClick={() => onAgregar?.(a, otroTurno || !a.id_turno)}
+                style={{
+                  display: 'flex', alignItems: 'center', gap: 10, width: '100%',
+                  padding: '8px 0', border: 'none', borderTop: '0.5px solid var(--separator)',
+                  background: 'transparent', cursor: 'pointer', textAlign: 'left',
+                }}
+              >
+                <AlumnoAvatar alumno={a} size="sm" />
+                <span style={{ flex: 1, minWidth: 0 }}>
+                  <span style={{ display: 'block', fontSize: 13, fontWeight: 600 }}>{a.apellidos}, {a.nombres}</span>
+                  <span style={{ fontSize: 11, color: 'var(--label3)' }}>
+                    {otroTurno ? `Recuperación · ${a.turno?.nombre || 'otro turno'}` : (a.turno?.nombre || 'Sin turno')}
+                  </span>
+                </span>
+                {a.grado ? (
+                  <span className="academy-belt-inline">
+                    <BeltIcon grado={a.grado} size={32} title={etiquetaCinturon(a.grado)} />
+                    <span>{etiquetaCinturon(a.grado)}</span>
+                  </span>
+                ) : null}
+              </button>
+            )
+          })}
+        </div>
+      )}
     </div>
   )
 }

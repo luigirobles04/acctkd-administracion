@@ -16,9 +16,17 @@ export function edadDesde(fechaNacimiento) {
   return e
 }
 
+function parseFechaLocal(fecha) {
+  if (typeof fecha === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(fecha)) {
+    const [y, m, d] = fecha.split('-').map(Number)
+    return new Date(y, m - 1, d)
+  }
+  return new Date(fecha)
+}
+
 export function formatFecha(fecha, opts = {}) {
   if (!fecha) return '—'
-  const d = new Date(fecha)
+  const d = parseFechaLocal(fecha)
   if (isNaN(d)) return '—'
   return d.toLocaleDateString('es-PE', {
     year: opts.year ?? 'numeric',
@@ -51,7 +59,7 @@ export function waLink(tel, mensaje = '') {
 
 export function formatFechaLarga(fecha) {
   if (!fecha) return '—'
-  const d = new Date(fecha)
+  const d = parseFechaLocal(fecha)
   if (isNaN(d)) return '—'
   const s = d.toLocaleDateString('es-PE', {
     weekday: 'long',

@@ -6,6 +6,7 @@ import MaestroFormSheet from '@/components/maestros/MaestroFormSheet'
 import { listarMaestros } from '@/lib/services/maestro.service'
 import { listarTurnos } from '@/lib/services/alumno.service'
 import { iniciales, formatTelefono, formatMoney } from '@/lib/utils/format'
+import { SkeletonList } from '@/components/ui/Skeleton'
 
 export default function MaestrosPage() {
   const router = useRouter()
@@ -53,12 +54,7 @@ export default function MaestrosPage() {
 
         <div className="ios-form-section" style={{ padding: 0 }}>
           {loading ? (
-            <div className="ios-empty">
-              <div style={{ width: 28, height: 28, borderRadius: '50%',
-                border: '2.5px solid var(--red)', borderTopColor: 'transparent',
-                margin: '0 auto 10px', animation: 'spin 0.8s linear infinite' }} />
-              Cargando maestros...
-            </div>
+            <SkeletonList rows={6} />
           ) : filtrados.length === 0 ? (
             <div className="ios-empty">
               <span className="material-symbols-rounded ios-empty-icon">person_pin</span>

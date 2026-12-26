@@ -1,4 +1,6 @@
 import { getSupabase } from '@/lib/supabase'
+import { esMensualidadPago } from '@/lib/services/pagoAlerts.service'
+import { montoPensionAlumno } from '@/lib/academia/pension'
 
 /** Cliente válido para esta capa */
 const sb = () => getSupabase()
@@ -106,7 +108,9 @@ export async function crearAlumno({ alumno, apoderado }) {
   if (data.estado === 'prueba') return data
 
   const idGradoHistorial =
-    alumno.id_grado_actual != null ? alumno.id_grado_actual : await idGradoInicialCatalogo()
+    alumno.id_grado_actual != null && alumno.id_grado_actual !== ''
+      ? Number(alumno.id_grado_actual)
+      : await idGradoInicialCatalogo()
 
   if (idGradoHistorial != null) {
     const fe = (data.fecha_ingreso || new Date().toISOString().slice(0, 10)).slice(0, 10)
@@ -260,6 +264,61 @@ export async function listarGrados() {
     .order('nivel', { ascending: true })
   if (error) throw error
   return data || []
+}
+
+async function actualizarMensualidadesPendientes(idsAlumno, monto) {
+  if (!idsAlumno?.length) return 0
+  const { data, error } = await sb()
+    .from('pago')
+    .select('id_pago, concepto, estado, concepto_pago(codigo)')
+    .in('id_alumno', idsAlumno)
+    .in('estado', ['pendiente', 'vencido'])
+  if (error) throw error
+  const ids = (data || []).filter(esMensualidadPago).map((p) => p.id_pago)
+  if (!ids.length) return 0
+  const { error: errUp } = await sb().from('pago').update({ monto }).in('id_pago', ids)
+  if (errUp) throw errUp
+  return ids.length
+}
+
+export async function guardarPensionAlumno(idAlumno, monto) {
+  const valor = monto == null || monto === '' ? null : Number(monto)
+  if (valor != null && (!Number.isFinite(valor) || valor <= 0)) {
+    throw new Error('Indica un monto de pensión válido.')
+  }
+  try {
+    await actualizarAlumno(idAlumno, { monto_mensualidad: valor })
+  } catch (err) {
+    const msg = String(err?.message || err || '')
+    if (/monto_mensualidad/i.test(msg)) {
+      throw new Error('Falta activar la pensión personalizada en la base de datos.')
+    }
+    throw err
+  }
+  const alumno = await obtenerAlumno(idAlumno)
+  await actualizarMensualidadesPendientes([Number(idAlumno)], montoPensionAlumno(alumno))
+  return alumno
+}
+
+export async function actualizarMontoPlan(idPlan, monto) {
+  const valor = Number(monto)
+  if (!Number.isFinite(valor) || valor <= 0) throw new Error('Indica un precio de plan válido.')
+  const { error } = await sb().from('plan_mensualidad').update({ monto: valor }).eq('id_plan', idPlan)
+  if (error) throw error
+  let { data: alumnos, error: errAl } = await sb()
+    .from('alumno')
+    .select('id_alumno, monto_mensualidad')
+    .eq('id_plan', idPlan)
+  if (errAl) {
+    const retry = await sb().from('alumno').select('id_alumno').eq('id_plan', idPlan)
+    if (retry.error) throw errAl
+    alumnos = retry.data
+  }
+  const ids = (alumnos || [])
+    .filter((a) => a.monto_mensualidad == null || a.monto_mensualidad === '')
+    .map((a) => a.id_alumno)
+  await actualizarMensualidadesPendientes(ids, valor)
+  return valor
 }
 
 export async function listarSedes() {
