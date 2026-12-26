@@ -1,27 +1,40 @@
 import { talleresActivos } from '@/lib/academia/pension'
+import { codigoDesdeRutaAdmin, disciplinasDesdeProgramas } from '@/lib/academia/disciplinas-catalog'
 
-export const DISCIPLINAS = [
-  { codigo: 'taekwondo', nombre: 'Taekwondo', principal: true, color: '#1a4d8c', usaGrados: true },
-  { codigo: 'mma', nombre: 'MMA', principal: false, color: '#b45309', usaGrados: false },
-  { codigo: 'ballet', nombre: 'Ballet', principal: false, color: '#be185d', usaGrados: false },
-]
+export const DISCIPLINAS = disciplinasDesdeProgramas([
+  { codigo: 'taekwondo', nombre: 'Taekwondo', usa_grados: true, color: '#1a4d8c', orden: 1, activo: true },
+  { codigo: 'mma', nombre: 'MMA', usa_grados: false, color: '#b45309', orden: 2, activo: true },
+  { codigo: 'ballet', nombre: 'Ballet', usa_grados: false, color: '#be185d', orden: 3, activo: true },
+  { codigo: 'acrodance', nombre: 'Acrodance', usa_grados: false, color: '#7c3aed', orden: 4, activo: true },
+])
 
 export const DISCIPLINA_KEY = 'acctkd_disciplina'
 
-export function disciplinaPorCodigo(codigo) {
-  return DISCIPLINAS.find((d) => d.codigo === codigo) || DISCIPLINAS[0]
+let catalogoRuntime = null
+
+export function setDisciplinasCatalogo(programas) {
+  catalogoRuntime = disciplinasDesdeProgramas(programas)
+}
+
+export function listarDisciplinas() {
+  return catalogoRuntime?.length ? catalogoRuntime : DISCIPLINAS
+}
+
+export function disciplinaPorCodigo(codigo, lista = null) {
+  const src = lista?.length ? lista : listarDisciplinas()
+  return src.find((d) => d.codigo === codigo) || src.find((d) => d.principal) || src[0]
 }
 
 export function leerDisciplinaActiva() {
   if (typeof window === 'undefined') return 'taekwondo'
   const path = window.location.pathname
-  if (path.startsWith('/admin/mma')) return 'mma'
-  if (path.startsWith('/admin/ballet')) return 'ballet'
-  if (path.startsWith('/admin/dashboard')) return 'taekwondo'
   const q = new URLSearchParams(window.location.search).get('d')
-  if (q === 'mma' || q === 'ballet' || q === 'taekwondo') return q
+  if (q && disciplinaPorCodigo(q).codigo === q) return q
+  const deRuta = codigoDesdeRutaAdmin(path)
+  if (deRuta) return deRuta
+  if (path.startsWith('/admin/dashboard')) return 'taekwondo'
   const stored = localStorage.getItem(DISCIPLINA_KEY)
-  if (stored === 'mma' || stored === 'ballet' || stored === 'taekwondo') return stored
+  if (stored && disciplinaPorCodigo(stored).codigo === stored) return stored
   return 'taekwondo'
 }
 
@@ -42,10 +55,25 @@ export function hrefDisciplina(href, codigo) {
 }
 
 export function inicioDisciplina(codigo) {
-  const d = disciplinaPorCodigo(codigo).codigo
-  if (d === 'mma') return '/admin/mma'
-  if (d === 'ballet') return '/admin/ballet'
-  return '/admin/dashboard'
+  return hrefDisciplina('/admin/dashboard', codigo)
+}
+
+/** Al cambiar de disciplina, conserva la pantalla actual (alumnos, pagos, etc.). */
+export function cambiarRutaDisciplina(pathname, search, codigoDestino) {
+  const path = String(pathname || '').split('?')[0]
+  const deRuta = codigoDesdeRutaAdmin(path)
+  if (path === '/admin/dashboard' || deRuta) {
+    return inicioDisciplina(codigoDestino)
+  }
+  if (path.startsWith('/admin/')) {
+    const qs = String(search || '').replace(/^\?/, '')
+    const params = new URLSearchParams(qs)
+    params.delete('d')
+    const extra = params.toString()
+    const base = extra ? `${path}?${extra}` : path
+    return hrefDisciplina(base, codigoDestino)
+  }
+  return inicioDisciplina(codigoDestino)
 }
 
 export function alumnoEnDisciplina(alumno, codigo) {

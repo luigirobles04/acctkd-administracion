@@ -1,5 +1,7 @@
 /** Numeración y textos de recibo de academia. */
 
+import { labelPeriodoPago } from '@/lib/academia/periodo-pago'
+
 export function formatearNumeroRecibo(anio, correlativo) {
   const y = String(anio)
   const n = Number(correlativo) || 1
@@ -30,14 +32,8 @@ export function nombreAlumnoRecibo(pago) {
 }
 
 export function periodoRecibo(pago) {
-  const raw = pago?.mes_correspondiente
-  if (!raw) return null
-  const iso = typeof raw === 'string' ? raw.slice(0, 10) : null
-  if (!iso) return null
-  const [y, m] = iso.split('-').map(Number)
-  if (!y || !m) return null
-  const label = new Date(y, m - 1, 1).toLocaleDateString('es-PE', { month: 'long', year: 'numeric' })
-  return label.charAt(0).toUpperCase() + label.slice(1)
+  const label = labelPeriodoPago(pago)
+  return label || null
 }
 
 export function camposRecibo(pago) {

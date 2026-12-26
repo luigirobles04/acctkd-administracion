@@ -135,8 +135,13 @@ html[data-academy-theme='dark'] .academy-shell {
 }
 .disciplina-tabs-row {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 8px;
+}
+@media (min-width: 720px) {
+  .disciplina-tabs-row {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
 }
 .disciplina-tab {
   display: flex;
@@ -169,6 +174,45 @@ html[data-academy-theme='dark'] .academy-shell {
 .disciplina-kpis strong { font-size: 22px; }
 .disciplina-kpis span { font-size: 12px; color: var(--academy-muted); font-weight: 600; }
 .disciplina-acciones { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 14px; }
+.disciplina-hero {
+  margin-bottom: 16px;
+  padding: 20px 18px 16px;
+  border-radius: 22px;
+  border: 1px solid color-mix(in srgb, var(--disciplina-color, #1a4d8c) 28%, var(--academy-border));
+  background:
+    radial-gradient(120% 80% at 100% 0%, color-mix(in srgb, var(--disciplina-color, #1a4d8c) 22%, transparent), transparent 55%),
+    linear-gradient(160deg, color-mix(in srgb, var(--disciplina-color, #1a4d8c) 12%, var(--academy-card)), var(--academy-card));
+  box-shadow: 0 12px 32px -18px color-mix(in srgb, var(--disciplina-color, #1a4d8c) 45%, transparent);
+}
+.disciplina-hero-tag {
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--disciplina-color, #1a4d8c);
+  margin: 0 0 6px;
+}
+.disciplina-hero-title {
+  font-size: 24px;
+  font-weight: 800;
+  letter-spacing: -0.4px;
+  margin: 0 0 8px;
+}
+.disciplina-hero-sub {
+  font-size: 14px;
+  color: var(--academy-muted);
+  line-height: 1.45;
+  margin: 0 0 16px;
+  max-width: 52ch;
+}
+.disciplina-quick-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+  gap: 10px;
+}
+.disciplina-kpis .academy-card {
+  border-top: 3px solid color-mix(in srgb, var(--disciplina-color, #1a4d8c) 55%, transparent);
+}
 .academy-navbar-copy { flex: 1; min-width: 0; }
 .academy-navbar-copy h1,
 .academy-navbar-copy p {

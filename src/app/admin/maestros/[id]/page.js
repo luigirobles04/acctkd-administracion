@@ -3,17 +3,21 @@ import { useEffect, useState } from 'react'
 import { useParams, useRouter } from 'next/navigation'
 import AdminLayout from '@/components/layout/AdminLayout'
 import MaestroFormSheet from '@/components/maestros/MaestroFormSheet'
+import MaestroFotoEditor from '@/components/maestros/MaestroFotoEditor'
 import {
   obtenerMaestro, desactivarMaestro, listarPlanillas, generarPlanilla,
 } from '@/lib/services/maestro.service'
-import { listarTurnos } from '@/lib/services/alumno.service'
+import { listarHorarios } from '@/lib/services/turno.service'
+import { useDisciplina } from '@/lib/academia/useDisciplina'
+import { hrefDisciplina } from '@/lib/academia/disciplina'
 import {
-  iniciales, formatFecha, formatMoney, formatTelefono, waLink,
+  formatFecha, formatMoney, formatTelefono, waLink,
 } from '@/lib/utils/format'
 
 export default function MaestroDetallePage() {
   const { id } = useParams()
   const router = useRouter()
+  const disciplina = useDisciplina()
   const [maestro, setMaestro] = useState(null)
   const [planillas, setPlanillas] = useState([])
   const [turnos, setTurnos] = useState([])
@@ -24,12 +28,14 @@ export default function MaestroDetallePage() {
   async function cargar() {
     setLoading(true)
     try {
-      const [m, p, t] = await Promise.all([
+      const [m, p, h] = await Promise.all([
         obtenerMaestro(id),
         listarPlanillas(id, new Date().getFullYear()),
-        listarTurnos(),
+        listarHorarios({ incluirInactivos: false }),
       ])
-      setMaestro(m); setPlanillas(p); setTurnos(t)
+      setMaestro(m)
+      setPlanillas(p)
+      setTurnos((h || []).filter((t) => !m?.id_programa || t.id_programa === m.id_programa))
     } catch (err) { console.error(err) }
     finally { setLoading(false) }
   }
@@ -38,7 +44,7 @@ export default function MaestroDetallePage() {
   async function handleDesactivar() {
     if (!confirm('¿Desactivar al maestro? Ya no aparecerá en la lista.')) return
     await desactivarMaestro(id)
-    router.push('/admin/maestros')
+    router.push(hrefDisciplina('/admin/maestros', disciplina.codigo))
   }
 
   async function handleGenerarPlanilla() {
@@ -77,7 +83,7 @@ export default function MaestroDetallePage() {
       subtitle={maestro.dan_nivel ? `${maestro.dan_nivel}° DAN` : 'Maestro'}
       actions={
         <div style={{ display: 'flex', gap: 8 }}>
-          <button onClick={() => router.push('/admin/maestros')} className="ios-btn ios-btn-ghost" style={{ height: 36, padding: '0 14px', fontSize: 13 }}>
+          <button onClick={() => router.push(hrefDisciplina('/admin/maestros', disciplina.codigo))} className="ios-btn ios-btn-ghost" style={{ height: 36, padding: '0 14px', fontSize: 13 }}>
             <span className="material-symbols-rounded" style={{ fontSize: 17 }}>arrow_back</span>
           </button>
           <button onClick={() => setShowEdit(true)} className="ios-btn ios-btn-primary" style={{ height: 36, padding: '0 14px', fontSize: 13 }}>
@@ -89,10 +95,11 @@ export default function MaestroDetallePage() {
       <div style={{ maxWidth: 980, margin: '0 auto' }}>
         {/* Header */}
         <div className="ios-card-flat" style={{ padding: 20, marginBottom: 16 }}>
-          <div className="flex flex-col sm:flex-row items-start sm:items-center gap-4">
-            <div className="ios-avatar ios-avatar-lg" style={{ background: 'linear-gradient(135deg, #1C1C1E, #3C3C43)' }}>
-              {iniciales(maestro.nombres, maestro.apellidos)}
-            </div>
+          <MaestroFotoEditor
+            maestro={maestro}
+            onChanged={(fotoUrl) => setMaestro((prev) => (prev ? { ...prev, foto_url: fotoUrl } : prev))}
+          />
+          <div className="flex flex-col sm:flex-row items-start sm:items-center gap-4" style={{ marginTop: 16 }}>
             <div style={{ flex: 1, minWidth: 0 }}>
               <h2 style={{ fontSize: 24, fontWeight: 700, letterSpacing: -0.5 }}>
                 {maestro.nombres} {maestro.apellidos}
@@ -243,6 +250,9 @@ export default function MaestroDetallePage() {
         <MaestroFormSheet
           maestroExistente={maestro}
           turnosDisponibles={turnos}
+          idPrograma={maestro.id_programa}
+          usaGrados={disciplina.usaGrados}
+          disciplinaNombre={disciplina.nombre}
           onClose={() => setShowEdit(false)}
           onSaved={() => { setShowEdit(false); cargar() }}
         />

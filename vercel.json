@@ -25,6 +25,10 @@
     {
       "path": "/api/cron/backup-campeonato",
       "schedule": "0 8 * * *"
+    },
+    {
+      "path": "/api/cron/recordatorios-mensualidad",
+      "schedule": "0 14 * * *"
     }
   ],
   "headers": [

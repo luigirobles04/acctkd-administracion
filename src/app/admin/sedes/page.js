@@ -354,6 +354,9 @@ export default function HorariosPage() {
             </p>
 
             <p className="ios-form-section-title">Días</p>
+            <p style={{ fontSize: 13, color: 'var(--academy-muted)', margin: '0 0 10px' }}>
+              {form.dias_array.length} día{form.dias_array.length === 1 ? '' : 's'} por semana · elige libre o un atajo
+            </p>
             <div className="horario-presets">
               {PRESETS_DIAS.map((p) => (
                 <button

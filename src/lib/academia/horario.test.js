@@ -16,6 +16,6 @@ describe('horario', () => {
   })
 
   it('etiqueta presets', () => {
-    expect(etiquetaDias([1, 3, 5])).toBe('Lun · Mié · Vie')
+    expect(etiquetaDias([1, 3, 5])).toBe('3 días · Lun · Mié · Vie')
   })
 })

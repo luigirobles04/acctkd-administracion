@@ -71,16 +71,93 @@ async function siguienteCodigoAlumno() {
   return `CCTKD-${String(siguiente).padStart(4, '0')}`
 }
 
+function mensajeErrorApoderado(err) {
+  if (err?.code === '23505') {
+    return 'Ya hay un apoderado registrado con ese DNI. Si es el mismo padre o madre de otro alumno, guarda de nuevo: el sistema lo vinculará.'
+  }
+  return err?.message || 'No se pudo guardar el apoderado.'
+}
+
+/** Crea, reutiliza por DNI o actualiza el apoderado y lo vincula al alumno. */
+export async function guardarApoderadoParaAlumno(idAlumno, apoderado, idApoderadoExistente = null) {
+  if (!idAlumno || !apoderado?.nombres?.trim()) return null
+  const patch = {
+    nombres: apoderado.nombres.trim(),
+    apellidos: apoderado.apellidos?.trim() || '',
+    dni: apoderado.dni?.trim() || null,
+    telefono: apoderado.telefono?.trim() || null,
+    correo: apoderado.correo?.trim() || null,
+    relacion: apoderado.relacion || null,
+  }
+  let id = idApoderadoExistente || null
+  const dni = patch.dni
+
+  if (id) {
+    await actualizarApoderado(id, patch)
+    return id
+  }
+
+  if (dni) {
+    const { data: exist } = await sb().from('apoderado').select('id_apoderado').eq('dni', dni).maybeSingle()
+    if (exist?.id_apoderado) {
+      id = exist.id_apoderado
+      await actualizarApoderado(id, patch)
+    }
+  }
+
+  if (!id) {
+    const { data: apo, error } = await sb().from('apoderado').insert(patch).select().single()
+    if (error) {
+      if (error.code === '23505' && dni) {
+        const { data: dup } = await sb().from('apoderado').select('id_apoderado').eq('dni', dni).maybeSingle()
+        if (!dup?.id_apoderado) throw new Error(mensajeErrorApoderado(error))
+        id = dup.id_apoderado
+        await actualizarApoderado(id, patch)
+      } else {
+        throw new Error(mensajeErrorApoderado(error))
+      }
+    } else {
+      id = apo.id_apoderado
+    }
+  }
+
+  await actualizarAlumno(Number(idAlumno), { id_apoderado: id })
+  return id
+}
+
 export async function crearAlumno({ alumno, apoderado }) {
   let id_apoderado = null
   if (apoderado && (apoderado.nombres || apoderado.telefono)) {
     const { data: apo, error: errApo } = await sb()
       .from('apoderado')
-      .insert(apoderado)
+      .insert({
+        nombres: apoderado.nombres.trim(),
+        apellidos: apoderado.apellidos?.trim() || '',
+        dni: apoderado.dni?.trim() || null,
+        telefono: apoderado.telefono?.trim() || null,
+        correo: apoderado.correo?.trim() || null,
+        relacion: apoderado.relacion || null,
+      })
       .select()
       .single()
-    if (errApo) throw errApo
-    id_apoderado = apo.id_apoderado
+    if (errApo) {
+      if (errApo.code === '23505' && apoderado.dni?.trim()) {
+        const { data: dup } = await sb().from('apoderado').select('id_apoderado').eq('dni', apoderado.dni.trim()).maybeSingle()
+        if (!dup?.id_apoderado) throw new Error(mensajeErrorApoderado(errApo))
+        id_apoderado = dup.id_apoderado
+        await actualizarApoderado(id_apoderado, {
+          nombres: apoderado.nombres.trim(),
+          apellidos: apoderado.apellidos?.trim() || '',
+          telefono: apoderado.telefono?.trim() || null,
+          correo: apoderado.correo?.trim() || null,
+          relacion: apoderado.relacion || null,
+        })
+      } else {
+        throw new Error(mensajeErrorApoderado(errApo))
+      }
+    } else {
+      id_apoderado = apo.id_apoderado
+    }
   }
   const codigo = alumno.codigo_alumno || await siguienteCodigoAlumno()
   const estadoAlta = alumno.estado ?? 'prueba'

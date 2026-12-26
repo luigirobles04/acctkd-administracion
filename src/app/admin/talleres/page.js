@@ -7,7 +7,9 @@ export default function TalleresRedirectPage() {
   const router = useRouter()
   useEffect(() => {
     const d = leerDisciplinaActiva()
-    router.replace(d === 'ballet' ? '/admin/ballet' : '/admin/mma')
+    if (d === 'ballet') router.replace('/admin/ballet')
+    else if (d === 'acrodance') router.replace('/admin/acrodance')
+    else router.replace('/admin/mma')
   }, [router])
   return null
 }

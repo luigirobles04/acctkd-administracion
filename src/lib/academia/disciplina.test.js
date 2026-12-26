@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import {
   alumnoEnDisciplina,
+  cambiarRutaDisciplina,
   hrefDisciplina,
   inicioDisciplina,
   montoDisciplina,
@@ -31,8 +32,10 @@ describe('disciplina helpers', () => {
     expect(hrefDisciplina('/admin/alumnos', 'mma')).toBe('/admin/alumnos?d=mma')
     expect(hrefDisciplina('/admin/alumnos?buscar=1', 'ballet')).toBe('/admin/alumnos?buscar=1&d=ballet')
     expect(hrefDisciplina('/admin/alumnos?d=mma', 'taekwondo')).toBe('/admin/alumnos')
-    expect(inicioDisciplina('mma')).toBe('/admin/mma')
+    expect(inicioDisciplina('mma')).toBe('/admin/dashboard?d=mma')
     expect(inicioDisciplina('taekwondo')).toBe('/admin/dashboard')
+    expect(cambiarRutaDisciplina('/admin/alumnos', '', 'ballet')).toBe('/admin/alumnos?d=ballet')
+    expect(cambiarRutaDisciplina('/admin/alumnos', '?d=mma', 'taekwondo')).toBe('/admin/alumnos')
   })
 
   it('deja los cobros de taekwondo fuera de MMA', () => {

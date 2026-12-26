@@ -6,12 +6,25 @@ import AdminLayout from '@/components/layout/AdminLayout'
 import { SkeletonList } from '@/components/ui/Skeleton'
 import { actualizarMontoPlan, listarAlumnos, listarPlanes, listarTurnos } from '@/lib/services/alumno.service'
 import { inscribirEnPrograma, listarProgramas, retirarDePrograma } from '@/lib/services/programa.service'
-import { alumnoEnDisciplina, guardarDisciplinaActiva, hrefDisciplina, matriculaDeDisciplina, montoDisciplina } from '@/lib/academia/disciplina'
+import {
+  alumnoEnDisciplina,
+  disciplinaPorCodigo,
+  guardarDisciplinaActiva,
+  hrefDisciplina,
+  inicioDisciplina,
+  matriculaDeDisciplina,
+  montoDisciplina,
+} from '@/lib/academia/disciplina'
+import { useDisciplinasCatalogo } from '@/lib/academia/useDisciplinasCatalogo'
+import ModuleIcon from '@/components/ui/ModuleIcon'
+import { ClipboardCheck, CreditCard, GraduationCap, LayoutGrid, Clock, BarChart3, UserPlus } from 'lucide-react'
 import { etiquetaDias, rangoHorario } from '@/lib/academia/horario'
 import { talleresActivos } from '@/lib/academia/pension'
 
 export default function DisciplinaHome({ codigo }) {
   const router = useRouter()
+  const { disciplinas } = useDisciplinasCatalogo()
+  const meta = disciplinaPorCodigo(codigo, disciplinas)
   const [programa, setPrograma] = useState(null)
   const [alumnos, setAlumnos] = useState([])
   const [planes, setPlanes] = useState([])
@@ -100,15 +113,39 @@ export default function DisciplinaHome({ codigo }) {
     }
   }
 
-  const nombre = programa?.nombre || (codigo === 'mma' ? 'MMA' : 'Ballet')
+  const nombre = programa?.nombre || meta.nombre
+  const quickLinks = [
+    { label: 'Inicio / KPIs', href: inicioDisciplina(codigo), icon: LayoutGrid, bg: '#dbeafe', fg: '#2563eb' },
+    { label: 'Alumnos', href: hrefDisciplina('/admin/alumnos', codigo), icon: GraduationCap, bg: '#e0e7ff', fg: '#4f46e5' },
+    { label: 'Pagos', href: hrefDisciplina('/admin/pagos', codigo), icon: CreditCard, bg: '#cffafe', fg: '#0891b2' },
+    { label: 'Asistencia', href: hrefDisciplina('/admin/asistencia', codigo), icon: ClipboardCheck, bg: '#ccfbf1', fg: '#0d9488' },
+    { label: 'Horarios', href: hrefDisciplina('/admin/sedes', codigo), icon: Clock, bg: '#ffedd5', fg: '#ea580c' },
+    { label: 'Reportes', href: hrefDisciplina('/admin/reportes', codigo), icon: BarChart3, bg: '#f3e8ff', fg: '#9333ea' },
+  ]
 
   return (
     <AdminLayout
       title={nombre}
-      subtitle="Misma sede El Recreo. Esta disciplina se maneja aparte de taekwondo."
+      subtitle="Sede El Recreo · mismos módulos que Taekwondo, datos separados por disciplina."
     >
-      <div style={{ maxWidth: 980, margin: '0 auto' }}>
+      <div style={{ maxWidth: 980, margin: '0 auto', '--disciplina-color': meta.color }}>
         {error && <div className="academy-alert" style={{ marginBottom: 14, cursor: 'default' }}>{error}</div>}
+
+        <div className="disciplina-hero">
+          <p className="disciplina-hero-tag">{nombre}</p>
+          <h2 className="disciplina-hero-title">Panel de {nombre}</h2>
+          <p className="disciplina-hero-sub">
+            Inscripciones, cobros y horarios con la misma experiencia que el dashboard principal.
+          </p>
+          <div className="disciplina-quick-grid">
+            {quickLinks.map((l) => (
+              <button key={l.label} type="button" className="academy-quick-card" onClick={() => router.push(l.href)}>
+                <ModuleIcon icon={l.icon} bg={l.bg} fg={l.fg} size={40} />
+                <span>{l.label}</span>
+              </button>
+            ))}
+          </div>
+        </div>
 
         <div className="disciplina-kpis">
           <div className="academy-card"><strong>{inscritos.length}</strong><span>Alumnos</span></div>
@@ -143,14 +180,15 @@ export default function DisciplinaHome({ codigo }) {
           </button>
         </div>
 
-        <div className="disciplina-acciones">
-          <button type="button" className="ios-btn ios-btn-primary" onClick={() => router.push(hrefDisciplina('/admin/alumnos?nuevo=1', codigo))}>Nuevo alumno</button>
-          <button type="button" className="ios-btn ios-btn-ghost" onClick={() => router.push(hrefDisciplina('/admin/alumnos', codigo))}>Alumnos</button>
-          <button type="button" className="ios-btn ios-btn-ghost" onClick={() => router.push(hrefDisciplina('/admin/asistencia', codigo))}>Asistencia</button>
-          <button type="button" className="ios-btn ios-btn-ghost" onClick={() => router.push(hrefDisciplina('/admin/sedes', codigo))}>Horarios</button>
-          <button type="button" className="ios-btn ios-btn-ghost" onClick={() => router.push(hrefDisciplina('/admin/pagos', codigo))}>Pagos</button>
-          <button type="button" className="ios-btn ios-btn-ghost" onClick={() => router.push(hrefDisciplina('/admin/reportes', codigo))}>Reportes</button>
-        </div>
+        <button
+          type="button"
+          className="ios-btn ios-btn-primary"
+          style={{ marginBottom: 14, display: 'inline-flex', alignItems: 'center', gap: 8 }}
+          onClick={() => router.push(hrefDisciplina('/admin/alumnos?nuevo=1', codigo))}
+        >
+          <UserPlus size={18} aria-hidden />
+          Nuevo alumno
+        </button>
 
         <div className="academy-card" style={{ marginBottom: 14 }}>
           <h2 style={{ fontSize: 18, fontWeight: 700, marginBottom: 4 }}>Inscribir en {nombre}</h2>

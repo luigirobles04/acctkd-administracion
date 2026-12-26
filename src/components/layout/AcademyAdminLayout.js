@@ -31,6 +31,7 @@ import { academiaMenuFiltrado } from '@/lib/academia/permisos'
 import { registerServiceWorker } from '@/lib/offline/queue'
 import { hrefDisciplina, inicioDisciplina } from '@/lib/academia/disciplina'
 import { useDisciplina } from '@/lib/academia/useDisciplina'
+import { useAcademiaRealtime } from '@/lib/academia/useAcademiaRealtime'
 
 const THEME_KEY = 'acctkd_academy_theme'
 const TUTORIAL_KEY = 'acctkd_academy_tutorial_done'
@@ -47,6 +48,7 @@ const MENU_FULL = [
   { href: '/admin/campeonatos', label: 'Eventos', icon: Trophy, bg: '#fee2e2', fg: '#dc2626' },
   { href: '/admin/usuarios', label: 'Usuarios', icon: Users, bg: '#e2e8f0', fg: '#334155' },
   { href: '/admin/auditoria', label: 'Auditoría', icon: ScrollText, bg: '#f1f5f9', fg: '#475569', soloAdmin: true },
+  { href: '/admin/disciplinas', label: 'Disciplinas', icon: Sparkles, bg: '#ede9fe', fg: '#6d28d9', soloAdmin: true },
 ]
 
 const MENU_CAMPEONATO = [
@@ -66,17 +68,28 @@ const TUTORIAL_STEPS = [
   { title: '3 · Entrega el recibo', body: 'Desde el pago cobrado descarga el PDF o envía el aviso por WhatsApp al apoderado.', href: '/admin/pagos' },
 ]
 
-function pathActive(pathname, href) {
-  const base = String(href).split('?')[0]
-  if (base === '/admin/dashboard' || base === '/admin/mma' || base === '/admin/ballet') {
-    return pathname === base
+function pathActive(pathname, href, search = '') {
+  const [base, hrefQs] = String(href).split('?')
+  const cur = new URLSearchParams(String(search).replace(/^\?/, ''))
+  const want = new URLSearchParams(hrefQs || '')
+  const pathOk = pathname === base || (base !== '/admin/dashboard' && pathname.startsWith(`${base}/`))
+  if (!pathOk) return false
+  if (base === '/admin/dashboard') {
+    const wantD = want.get('d') || 'taekwondo'
+    const curD = cur.get('d') || 'taekwondo'
+    return wantD === curD
   }
-  return pathname === base || pathname.startsWith(`${base}/`)
+  if (!hrefQs) return true
+  for (const [k, v] of want.entries()) {
+    if (cur.get(k) !== v) return false
+  }
+  return true
 }
 
 export default function AcademyAdminLayout({ children, title, subtitle, actions }) {
   const router = useRouter()
   const pathname = usePathname()
+  const [searchQs, setSearchQs] = useState('')
   const [open, setOpen] = useState(false)
   const [user, setUser] = useState(null)
   const [theme, setTheme] = useState('light')
@@ -84,6 +97,10 @@ export default function AcademyAdminLayout({ children, title, subtitle, actions 
   const [installEvent, setInstallEvent] = useState(null)
   const disciplina = useDisciplina()
   const esCampeonato = isAdminCampeonato(user)
+
+  useAcademiaRealtime(() => {
+    window.dispatchEvent(new Event('acctkd-academia-sync'))
+  }, { activo: !esCampeonato })
 
   const menu = useMemo(() => {
     if (isAdminCampeonato(user)) return MENU_CAMPEONATO
@@ -99,6 +116,16 @@ export default function AcademyAdminLayout({ children, title, subtitle, actions 
       })
     return academiaMenuFiltrado(rol, base)
   }, [user, disciplina])
+
+  useEffect(() => {
+    function syncSearch() {
+      if (typeof window === 'undefined') return
+      setSearchQs(window.location.search || '')
+    }
+    syncSearch()
+    window.addEventListener('popstate', syncSearch)
+    return () => window.removeEventListener('popstate', syncSearch)
+  }, [pathname])
 
   useEffect(() => {
     const raw = getCurrentUser()
@@ -169,7 +196,7 @@ export default function AcademyAdminLayout({ children, title, subtitle, actions 
   }
 
   return (
-    <div className="academy-shell">
+    <div className="academy-shell" style={{ '--disciplina-color': disciplina.color || '#1a4d8c' }}>
       {open && (
         <div
           className="academy-overlay"
@@ -188,7 +215,7 @@ export default function AcademyAdminLayout({ children, title, subtitle, actions 
         </div>
         <nav className="academy-nav">
           {menu.map((item) => {
-            const active = pathActive(pathname, item.href)
+            const active = pathActive(pathname, item.href, searchQs)
             return (
               <button
                 key={item.href}
@@ -259,7 +286,7 @@ export default function AcademyAdminLayout({ children, title, subtitle, actions 
             const href = tab.href === '/admin/dashboard'
               ? inicioDisciplina(disciplina.codigo)
               : hrefDisciplina(tab.href, disciplina.codigo)
-            const active = pathActive(pathname, href)
+            const active = pathActive(pathname, href, searchQs)
             return (
               <button
                 key={tab.href}

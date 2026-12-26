@@ -1,6 +1,11 @@
 'use client'
 import { useEffect, useState } from 'react'
-import { crearAlumno, actualizarAlumno, actualizarApoderado, guardarPensionAlumno } from '@/lib/services/alumno.service'
+import {
+  crearAlumno,
+  actualizarAlumno,
+  guardarApoderadoParaAlumno,
+  guardarPensionAlumno,
+} from '@/lib/services/alumno.service'
 import AlumnoFotoEditor from '@/components/alumnos/AlumnoFotoEditor'
 import CinturonPicker from '@/components/alumnos/CinturonPicker'
 import { subirFotoAlumno } from '@/lib/academia/foto-alumno-client'
@@ -154,8 +159,12 @@ export default function AlumnoFormSheet({
         if (pensionForm !== pensionAnterior) {
           await guardarPensionAlumno(alumnoExistente.id_alumno, pensionForm)
         }
-        if (apoderado && alumnoExistente.id_apoderado) {
-          await actualizarApoderado(alumnoExistente.id_apoderado, apoderado)
+        if (apoderado) {
+          await guardarApoderadoParaAlumno(
+            alumnoExistente.id_alumno,
+            apoderado,
+            alumnoExistente.id_apoderado || null,
+          )
         }
       } else {
         const creado = await crearAlumno({ alumno, apoderado })

@@ -1,22 +1,38 @@
 'use client'
 
-import { useRouter } from 'next/navigation'
-import { DISCIPLINAS, guardarDisciplinaActiva } from '@/lib/academia/disciplina'
+import { usePathname, useRouter } from 'next/navigation'
+import { useEffect, useState } from 'react'
+import { cambiarRutaDisciplina, guardarDisciplinaActiva } from '@/lib/academia/disciplina'
+import { useDisciplinasCatalogo } from '@/lib/academia/useDisciplinasCatalogo'
 
 export default function DisciplinaTabs({ activa }) {
   const router = useRouter()
+  const pathname = usePathname()
+  const [searchQs, setSearchQs] = useState('')
+  const { disciplinas } = useDisciplinasCatalogo()
+
+  useEffect(() => {
+    function sync() {
+      if (typeof window === 'undefined') return
+      setSearchQs(window.location.search || '')
+    }
+    sync()
+    window.addEventListener('popstate', sync)
+    return () => window.removeEventListener('popstate', sync)
+  }, [pathname])
 
   function elegir(codigo) {
+    if (codigo === activa) return
     guardarDisciplinaActiva(codigo)
-    if (codigo === 'taekwondo') router.push('/admin/dashboard')
-    else router.push(`/admin/${codigo}`)
+    const dest = cambiarRutaDisciplina(pathname, searchQs, codigo)
+    router.push(dest)
   }
 
   return (
     <div className="disciplina-tabs" role="tablist" aria-label="Disciplinas de la sede El Recreo">
       <p className="disciplina-tabs-sede">Sede El Recreo · elige la disciplina</p>
       <div className="disciplina-tabs-row">
-        {DISCIPLINAS.map((d) => (
+        {disciplinas.map((d) => (
           <button
             key={d.codigo}
             type="button"

@@ -11,6 +11,60 @@ const SELECT_MATRICULA = `
   plan:id_plan(id_plan, nombre, monto, id_programa)
 `
 
+function slugPrograma(codigo) {
+  return String(codigo || '')
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9_-]+/g, '_')
+    .replace(/^_+|_+$/g, '')
+    .slice(0, 30)
+}
+
+export async function crearPrograma({ nombre, codigo, color, usaGrados = false, montoInicial = 0 }) {
+  const slug = slugPrograma(codigo || nombre)
+  if (!slug) throw new Error('Indica un código o nombre válido para la disciplina.')
+  if (slug === 'taekwondo') throw new Error('Taekwondo ya existe como disciplina principal.')
+
+  const { data: duplicado } = await sb().from('programa').select('id_programa').eq('codigo', slug).maybeSingle()
+  if (duplicado) throw new Error('Ya existe una disciplina con ese código.')
+
+  const { data: ultimo } = await sb()
+    .from('programa')
+    .select('orden')
+    .order('orden', { ascending: false })
+    .limit(1)
+    .maybeSingle()
+  const orden = (ultimo?.orden ?? 0) + 1
+
+  const { data: programa, error } = await sb()
+    .from('programa')
+    .insert({
+      codigo: slug,
+      nombre: String(nombre).trim(),
+      usa_grados: Boolean(usaGrados),
+      color: color || '#64748b',
+      orden,
+      activo: true,
+    })
+    .select()
+    .single()
+  if (error) throw error
+
+  const planCodigo = `PLAN_${slug.toUpperCase().replace(/-/g, '_')}`.slice(0, 40)
+  const { error: errPlan } = await sb().from('plan_mensualidad').insert({
+    codigo: planCodigo,
+    nombre: `${programa.nombre} mensual`,
+    dias_semana: 0,
+    monto: Math.max(0, Number(montoInicial) || 0),
+    activo: true,
+    orden,
+    id_programa: programa.id_programa,
+  })
+  if (errPlan) throw errPlan
+
+  return programa
+}
+
 export async function listarProgramas({ soloActivos = true } = {}) {
   let q = sb().from('programa').select('*').order('orden', { ascending: true })
   if (soloActivos) q = q.eq('activo', true)

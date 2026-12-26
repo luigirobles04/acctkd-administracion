@@ -18,6 +18,9 @@ const GRADOS_DAN = [
 export default function MaestroFormSheet({
   maestroExistente = null,
   turnosDisponibles = [],
+  idPrograma = null,
+  usaGrados = true,
+  disciplinaNombre = 'Taekwondo',
   onClose, onSaved,
 }) {
   const editando = !!maestroExistente
@@ -75,6 +78,7 @@ export default function MaestroFormSheet({
         curso_coach_wt: !!f.curso_coach_wt,
         curso_coach_vencimiento: f.curso_coach_vencimiento || null,
         sueldo_mensual: f.sueldo_mensual ? Number(f.sueldo_mensual) : 0,
+        id_programa: idPrograma || maestroExistente?.id_programa || null,
         activo: true,
       }
       if (editando) {
@@ -102,7 +106,7 @@ export default function MaestroFormSheet({
               {editando ? 'Editar maestro' : 'Nuevo maestro'}
             </h2>
             <p style={{ fontSize: 12, color: 'var(--label3)', marginTop: 2 }}>
-              Ficha completa del instructor
+              Instructor de {disciplinaNombre}
             </p>
           </div>
           <button onClick={onClose} style={{
@@ -154,36 +158,44 @@ export default function MaestroFormSheet({
 
             {tab === 'certificacion' && (
               <>
-                <Section titulo="Grado y especialidad">
-                  <Row label="Grado">
-                    <select value={f.dan_nivel} onChange={e => set('dan_nivel', e.target.value)}>
-                      {GRADOS_DAN.map(g => <option key={g.v} value={g.v}>{g.l}</option>)}
-                    </select>
-                  </Row>
-                  <Row label="Especialidad">
-                    <select value={f.especialidad} onChange={e => set('especialidad', e.target.value)}>
-                      <option value="">—</option>
-                      <option value="Kyorugi">Kyorugi</option>
-                      <option value="Poomsae">Poomsae</option>
-                      <option value="Ambos">Ambos</option>
-                    </select>
-                  </Row>
-                </Section>
-                <Section titulo="Certificaciones oficiales">
-                  <Row label="N° Kukkiwon"><input value={f.num_kukkiwon} onChange={e => set('num_kukkiwon', e.target.value)} placeholder="—" /></Row>
-                  <div className="ios-form-row">
-                    <span className="ios-form-row-label">Curso Coach WT</span>
-                    <label style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                      <input type="checkbox" checked={f.curso_coach_wt} onChange={e => set('curso_coach_wt', e.target.checked)} style={{ transform: 'scale(1.2)', accentColor: 'var(--red)' }} />
-                      <span style={{ fontSize: 14 }}>{f.curso_coach_wt ? 'Vigente' : 'No registrado'}</span>
-                    </label>
-                  </div>
-                  {f.curso_coach_wt && (
-                    <Row label="Vencimiento">
-                      <input type="date" value={f.curso_coach_vencimiento} onChange={e => set('curso_coach_vencimiento', e.target.value)} />
+                <Section titulo={usaGrados ? 'Grado y especialidad' : 'Especialidad'}>
+                  {usaGrados && (
+                    <Row label="Grado">
+                      <select value={f.dan_nivel} onChange={e => set('dan_nivel', e.target.value)}>
+                        {GRADOS_DAN.map(g => <option key={g.v} value={g.v}>{g.l}</option>)}
+                      </select>
                     </Row>
                   )}
+                  <Row label="Especialidad">
+                    {usaGrados ? (
+                      <select value={f.especialidad} onChange={e => set('especialidad', e.target.value)}>
+                        <option value="">—</option>
+                        <option value="Kyorugi">Kyorugi</option>
+                        <option value="Poomsae">Poomsae</option>
+                        <option value="Ambos">Ambos</option>
+                      </select>
+                    ) : (
+                      <input value={f.especialidad} onChange={e => set('especialidad', e.target.value)} placeholder={`Ej. ${disciplinaNombre}`} />
+                    )}
+                  </Row>
                 </Section>
+                {usaGrados && (
+                  <Section titulo="Certificaciones oficiales">
+                    <Row label="N° Kukkiwon"><input value={f.num_kukkiwon} onChange={e => set('num_kukkiwon', e.target.value)} placeholder="—" /></Row>
+                    <div className="ios-form-row">
+                      <span className="ios-form-row-label">Curso Coach WT</span>
+                      <label style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                        <input type="checkbox" checked={f.curso_coach_wt} onChange={e => set('curso_coach_wt', e.target.checked)} style={{ transform: 'scale(1.2)', accentColor: 'var(--red)' }} />
+                        <span style={{ fontSize: 14 }}>{f.curso_coach_wt ? 'Vigente' : 'No registrado'}</span>
+                      </label>
+                    </div>
+                    {f.curso_coach_wt && (
+                      <Row label="Vencimiento">
+                        <input type="date" value={f.curso_coach_vencimiento} onChange={e => set('curso_coach_vencimiento', e.target.value)} />
+                      </Row>
+                    )}
+                  </Section>
+                )}
               </>
             )}
 

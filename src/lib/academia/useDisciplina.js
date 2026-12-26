@@ -2,10 +2,12 @@
 
 import { useEffect, useState } from 'react'
 import { usePathname } from 'next/navigation'
-import { disciplinaPorCodigo, leerDisciplinaActiva } from '@/lib/academia/disciplina'
+import { disciplinaPorCodigo, leerDisciplinaActiva, listarDisciplinas } from '@/lib/academia/disciplina'
+import { useDisciplinasCatalogo } from '@/lib/academia/useDisciplinasCatalogo'
 
 export function useDisciplina() {
   const pathname = usePathname()
+  const { disciplinas } = useDisciplinasCatalogo()
   const [codigo, setCodigo] = useState('taekwondo')
 
   useEffect(() => {
@@ -23,5 +25,5 @@ export function useDisciplina() {
     }
   }, [pathname])
 
-  return disciplinaPorCodigo(codigo)
+  return disciplinaPorCodigo(codigo, disciplinas.length ? disciplinas : listarDisciplinas())
 }

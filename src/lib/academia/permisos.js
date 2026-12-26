@@ -1,5 +1,7 @@
 /** Rutas del panel academia y roles que pueden verlas. `admin` y `organizador` = todo. */
 
+import { codigoDesdeRutaAdmin } from '@/lib/academia/disciplinas-catalog'
+
 const TODAS = null
 
 const POR_ROL = {
@@ -12,6 +14,9 @@ const POR_ROL = {
     '/admin/talleres',
     '/admin/mma',
     '/admin/ballet',
+    '/admin/acrodance',
+    '/admin/maestros',
+    '/admin/sedes',
     '/admin/reportes',
   ]),
   maestro: new Set([
@@ -21,6 +26,11 @@ const POR_ROL = {
     '/admin/talleres',
     '/admin/mma',
     '/admin/ballet',
+    '/admin/acrodance',
+    '/admin/maestros',
+    '/admin/sedes',
+    '/admin/pagos',
+    '/admin/reportes',
     '/admin/grados',
   ]),
   maestro_academia: new Set([
@@ -30,6 +40,11 @@ const POR_ROL = {
     '/admin/talleres',
     '/admin/mma',
     '/admin/ballet',
+    '/admin/acrodance',
+    '/admin/maestros',
+    '/admin/sedes',
+    '/admin/pagos',
+    '/admin/reportes',
     '/admin/grados',
   ]),
 }
@@ -49,6 +64,9 @@ export function academiaRutaPermitida(rol, pathname) {
   const base = String(pathname).split('?')[0].replace(/\/$/, '') || '/'
   for (const prefix of allow) {
     if (base === prefix || base.startsWith(`${prefix}/`)) return true
+  }
+  if (codigoDesdeRutaAdmin(base) && (allow.has('/admin/dashboard') || allow.has('/admin/mma'))) {
+    return true
   }
   return false
 }

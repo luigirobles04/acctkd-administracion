@@ -14,7 +14,8 @@ import {
 } from '@/lib/services/pagoAlerts.service'
 import { listarAlumnos } from '@/lib/services/alumno.service'
 import AlumnoAvatar from '@/components/alumnos/AlumnoAvatar'
-import { alumnoEnDisciplina } from '@/lib/academia/disciplina'
+import { alumnoEnDisciplina, hrefDisciplina } from '@/lib/academia/disciplina'
+import { useDisciplina } from '@/lib/academia/useDisciplina'
 import { talleresActivos } from '@/lib/academia/pension'
 import {
   GraduationCap,
@@ -72,8 +73,17 @@ function saludoAhora() {
   return 'Buenas noches'
 }
 
+function alumnosDeDisciplina(lista, codigo) {
+  const activos = lista || []
+  if (codigo === 'taekwondo') {
+    return activos.filter((a) => alumnoEnDisciplina(a, 'taekwondo') || talleresActivos(a).length === 0)
+  }
+  return activos.filter((a) => alumnoEnDisciplina(a, codigo))
+}
+
 export default function DashboardPage() {
   const router = useRouter()
+  const disciplina = useDisciplina()
   const [loading, setLoading] = useState(true)
   const [stats, setStats] = useState({ alumnos: '—', maestros: '—', pagos: '—', campeonatos: '—' })
   const [kpis, setKpis] = useState({
@@ -87,6 +97,7 @@ export default function DashboardPage() {
   const [alertasCobro, setAlertasCobro] = useState([])
   const [alumnosPreview, setAlumnosPreview] = useState([])
   const [chartsReady, setChartsReady] = useState(false)
+  const [syncTick, setSyncTick] = useState(0)
   const pagoEstadoRef = useRef(null)
   const ingresoMesRef = useRef(null)
   const asisteRef = useRef(null)
@@ -151,9 +162,9 @@ export default function DashboardPage() {
         campeonatosActivos: caAct ?? 0,
       })
       setAlertasCobro((proximasAlertas || []).slice(0, 5))
-      const alumnosTkd = (alumnosActivos || []).filter((a) => alumnoEnDisciplina(a, 'taekwondo') || talleresActivos(a).length === 0)
-      setStats((prev) => ({ ...prev, alumnos: alumnosTkd.length }))
-      setAlumnosPreview(alumnosTkd.slice(0, 6))
+      const alumnosDisc = alumnosDeDisciplina(alumnosActivos, disciplina.codigo)
+      setStats((prev) => ({ ...prev, alumnos: alumnosDisc.length }))
+      setAlumnosPreview(alumnosDisc.slice(0, 6))
       setLoading(false)
 
       const porEstado = {}
@@ -296,6 +307,12 @@ export default function DashboardPage() {
       chartRefs.current.forEach((c) => c.destroy())
       chartRefs.current = []
     }
+  }, [disciplina.codigo, syncTick])
+
+  useEffect(() => {
+    const handler = () => setSyncTick((t) => t + 1)
+    window.addEventListener('acctkd-academia-sync', handler)
+    return () => window.removeEventListener('acctkd-academia-sync', handler)
   }, [])
 
   const kpiCards = [
@@ -339,12 +356,15 @@ export default function DashboardPage() {
   ]
 
   return (
-    <AdminLayout title="Taekwondo" subtitle={`Disciplina principal · Sede El Recreo · ${dateCap}`}>
+    <AdminLayout
+      title={disciplina.nombre}
+      subtitle={`${disciplina.principal ? 'Disciplina principal · ' : ''}Sede El Recreo · ${dateCap}`}
+    >
       <div style={{ maxWidth: 1120, margin: '0 auto' }}>
         <div style={{ marginBottom: 18 }}>
           <p style={{ fontSize: 24, fontWeight: 800, letterSpacing: -0.5, margin: 0 }}>{saludoAhora()}</p>
           <p style={{ fontSize: 13, color: 'var(--academy-muted, var(--label3))', marginTop: 4 }}>
-            Taekwondo · ACCTKD · Sede El Recreo · {dateCap}
+            {disciplina.nombre} · ACCTKD · Sede El Recreo · {dateCap}
           </p>
         </div>
 
@@ -353,7 +373,7 @@ export default function DashboardPage() {
         ) : (
           <div className="academy-kpi-grid" style={{ marginBottom: 14 }}>
             {kpiCards.map((k) => (
-              <button key={k.label} type="button" className="academy-kpi-card" onClick={() => router.push(k.href)}>
+              <button key={k.label} type="button" className="academy-kpi-card" onClick={() => router.push(hrefDisciplina(k.href, disciplina.codigo))}>
                 <ModuleIcon icon={k.icon} bg={k.bg} fg={k.fg} size={42} />
                 <strong style={{ marginTop: 12 }}>{k.value}</strong>
                 <div className="label">{k.label}</div>
@@ -364,7 +384,7 @@ export default function DashboardPage() {
         )}
 
         {(kpis.vencidos > 0 || kpis.proximos > 0) && (
-          <button type="button" className="academy-alert" style={{ marginBottom: 16 }} onClick={() => router.push('/admin/pagos')}>
+          <button type="button" className="academy-alert" style={{ marginBottom: 16 }} onClick={() => router.push(hrefDisciplina('/admin/pagos', disciplina.codigo))}>
             <TriangleAlert size={20} />
             <span>
               <strong>{kpis.vencidos} mensualidades vencidas</strong>
@@ -378,7 +398,7 @@ export default function DashboardPage() {
           <div className="academy-card" style={{ marginBottom: 16 }}>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 10 }}>
               <p style={{ fontWeight: 700, fontSize: 14 }}>Cobranza próxima</p>
-              <button type="button" className="ios-btn ios-btn-ghost" style={{ height: 32, fontSize: 13 }} onClick={() => router.push('/admin/pagos')}>Ver pagos</button>
+              <button type="button" className="ios-btn ios-btn-ghost" style={{ height: 32, fontSize: 13 }} onClick={() => router.push(hrefDisciplina('/admin/pagos', disciplina.codigo))}>Ver pagos</button>
             </div>
             {alertasCobro.map((p) => (
               <div key={p.id_pago} style={{ display: 'flex', justifyContent: 'space-between', gap: 10, padding: '8px 0', borderTop: '1px solid var(--academy-border, var(--separator))' }}>
@@ -404,7 +424,7 @@ export default function DashboardPage() {
                 <button
                   key={a.id_alumno}
                   type="button"
-                  onClick={() => router.push(`/admin/alumnos/${a.id_alumno}`)}
+                  onClick={() => router.push(hrefDisciplina(`/admin/alumnos/${a.id_alumno}`, disciplina.codigo))}
                   style={{
                     display: 'flex', alignItems: 'center', gap: 10, width: '100%',
                     padding: '10px 0', border: 'none', borderTop: '1px solid var(--academy-border, var(--separator))',
@@ -457,7 +477,7 @@ export default function DashboardPage() {
             { label: 'Nuevo alumno', href: '/admin/alumnos', icon: UserPlus, bg: '#dbeafe', fg: '#2563eb' },
             { label: 'Reporte mensual', href: '/admin/reportes', icon: Trophy, bg: '#ffedd5', fg: '#ea580c' },
           ].map((a) => (
-            <button key={a.href} type="button" className="academy-quick-card" onClick={() => router.push(a.href)}>
+            <button key={a.href} type="button" className="academy-quick-card" onClick={() => router.push(hrefDisciplina(a.href, disciplina.codigo))}>
               <ModuleIcon icon={a.icon} bg={a.bg} fg={a.fg} size={40} />
               <span>{a.label}</span>
             </button>

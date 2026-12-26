@@ -6,14 +6,16 @@ const SELECT_COMPLETO = `
   turnos:maestro_turno(id, es_titular, turno:id_turno(id_turno, nombre, hora_inicio, hora_fin, dias_semana))
 `
 
-export async function listarMaestros({ busqueda = '', soloActivos = true } = {}) {
+export async function listarMaestros({ busqueda = '', soloActivos = true, idPrograma = null } = {}) {
   let q = supabase.from('maestro').select(SELECT_COMPLETO).order('apellidos', { ascending: true })
   if (soloActivos) q = q.eq('activo', true)
+  if (idPrograma != null) q = q.eq('id_programa', idPrograma)
   const { data, error } = await q
   if (error) throw error
   const t = (busqueda || '').toLowerCase().trim()
-  if (!t) return data || []
-  return (data || []).filter(m =>
+  const lista = data || []
+  if (!t) return lista
+  return lista.filter(m =>
     [m.nombres, m.apellidos, m.dni, m.num_kukkiwon, m.correo, m.telefono].filter(Boolean)
       .join(' ').toLowerCase().includes(t),
   )

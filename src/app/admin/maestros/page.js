@@ -4,14 +4,20 @@ import { useRouter } from 'next/navigation'
 import AdminLayout from '@/components/layout/AdminLayout'
 import MaestroFormSheet from '@/components/maestros/MaestroFormSheet'
 import { listarMaestros } from '@/lib/services/maestro.service'
-import { listarTurnos } from '@/lib/services/alumno.service'
-import { iniciales, formatTelefono, formatMoney } from '@/lib/utils/format'
+import { listarHorarios } from '@/lib/services/turno.service'
+import { listarProgramas } from '@/lib/services/programa.service'
+import { formatTelefono, formatMoney } from '@/lib/utils/format'
 import { SkeletonList } from '@/components/ui/Skeleton'
+import MaestroAvatar from '@/components/maestros/MaestroAvatar'
+import { useDisciplina } from '@/lib/academia/useDisciplina'
+import { hrefDisciplina } from '@/lib/academia/disciplina'
 
 export default function MaestrosPage() {
   const router = useRouter()
+  const disciplina = useDisciplina()
   const [maestros, setMaestros] = useState([])
   const [turnos, setTurnos] = useState([])
+  const [programaId, setProgramaId] = useState(null)
   const [loading, setLoading] = useState(true)
   const [search, setSearch] = useState('')
   const [showForm, setShowForm] = useState(false)
@@ -19,12 +25,19 @@ export default function MaestrosPage() {
   async function cargar() {
     setLoading(true)
     try {
-      const [m, t] = await Promise.all([listarMaestros({ soloActivos: true }), listarTurnos()])
-      setMaestros(m); setTurnos(t)
+      const programas = await listarProgramas()
+      const idProg = programas.find((p) => p.codigo === disciplina.codigo)?.id_programa ?? null
+      setProgramaId(idProg)
+      const [m, h] = await Promise.all([
+        listarMaestros({ soloActivos: true, idPrograma: idProg }),
+        listarHorarios({ incluirInactivos: false }),
+      ])
+      setMaestros(m)
+      setTurnos((h || []).filter((t) => t.id_programa === idProg))
     } catch (err) { console.error(err) }
     finally { setLoading(false) }
   }
-  useEffect(() => { cargar() }, [])
+  useEffect(() => { cargar() }, [disciplina.codigo])
 
   const filtrados = useMemo(() => {
     const t = search.toLowerCase().trim()
@@ -37,8 +50,8 @@ export default function MaestrosPage() {
 
   return (
     <AdminLayout
-      title="Maestros"
-      subtitle={`${maestros.length} instructores activos`}
+      title={`Instructores · ${disciplina.nombre}`}
+      subtitle={`${maestros.length} activos en ${disciplina.nombre}`}
       actions={
         <button className="ios-btn ios-btn-primary" style={{ height: 38, padding: '0 16px', fontSize: 14 }}
           onClick={() => setShowForm(true)}>
@@ -71,10 +84,8 @@ export default function MaestrosPage() {
             </div>
           ) : (
             filtrados.map(m => (
-              <div key={m.id_maestro} className="ios-data-row" onClick={() => router.push(`/admin/maestros/${m.id_maestro}`)}>
-                <div className="ios-avatar" style={{ background: 'linear-gradient(135deg, #1C1C1E, #3C3C43)' }}>
-                  {iniciales(m.nombres, m.apellidos)}
-                </div>
+              <div key={m.id_maestro} className="ios-data-row" onClick={() => router.push(hrefDisciplina(`/admin/maestros/${m.id_maestro}`, disciplina.codigo))}>
+                <MaestroAvatar maestro={m} size="sm" />
                 <div style={{ minWidth: 0 }}>
                   <p className="truncate-1" style={{ fontSize: 15, fontWeight: 600, letterSpacing: -0.2 }}>
                     {m.apellidos}, {m.nombres}
@@ -106,6 +117,9 @@ export default function MaestrosPage() {
       {showForm && (
         <MaestroFormSheet
           turnosDisponibles={turnos}
+          idPrograma={programaId}
+          usaGrados={disciplina.usaGrados}
+          disciplinaNombre={disciplina.nombre}
           onClose={() => setShowForm(false)}
           onSaved={() => { setShowForm(false); cargar() }}
         />

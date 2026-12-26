@@ -1,6 +1,6 @@
 'use client'
 
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import AdminLayout from '@/components/layout/AdminLayout'
 import { supabase, getSupabase } from '@/lib/supabase'
 import {
@@ -24,22 +24,33 @@ import { obtenerNumeroRecibo, asegurarNumeroRecibo } from '@/lib/academia/recibo
 import { generarReciboPdf } from '@/lib/academia/recibo-pdf'
 import ReciboPreview from '@/components/pagos/ReciboPreview'
 import { adminFetch } from '@/lib/admin-client'
+import { labelPeriodoPago, periodoMesCalendario } from '@/lib/academia/periodo-pago'
+import { montoAbonado, montoCuota, saldoCuota } from '@/lib/academia/pago-cuota'
+import { useAcademiaRealtime } from '@/lib/academia/useAcademiaRealtime'
+import { mensajeCobroPendiente, telefonoWhatsAppAlumno } from '@/lib/academia/whatsapp-mensajes'
 
-const PRIORIDAD_ESTADO = { vencido: 0, pendiente: 1, pagado: 2, anulado: 3 }
+const PRIORIDAD_ESTADO = { vencido: 0, pendiente: 1, parcial: 1, pagado: 2, anulado: 3 }
 
 const FILTROS_ESTADO = [
   { id: 'todos', label: 'Todos' },
   { id: 'pagado', label: 'Pagados' },
   { id: 'pendiente', label: 'Pendientes' },
   { id: 'vencido', label: 'Vencidos' },
+  { id: 'parcial', label: 'Parciales' },
 ]
 
 function labelMesCorrespondiente(fechaIso) {
-  if (!fechaIso) return ''
-  const d = new Date(fechaIso)
-  if (isNaN(d)) return ''
-  const t = d.toLocaleDateString('es-PE', { month: 'long', year: 'numeric' })
-  return t.charAt(0).toUpperCase() + t.slice(1)
+  return labelPeriodoPago({ mes_correspondiente: fechaIso })
+}
+
+function periodoInicialNuevoPago() {
+  const ym = new Date().toISOString().slice(0, 7)
+  const { periodo_desde, periodo_hasta } = periodoMesCalendario(ym)
+  return {
+    periodo_desde,
+    periodo_hasta,
+    mes_correspondiente: `${ym}-01`,
+  }
 }
 
 function ymDesdeFechaRef() {
@@ -77,27 +88,17 @@ function badgeCuotaMensualidadOPorEstado(p) {
       pagado: 'badge-green',
       pendiente: 'badge-yellow',
       vencido: 'badge-red',
+      parcial: 'badge-yellow',
       anulado: 'badge-gray',
     }[p.estado] || 'badge-gray',
     txt: {
       pagado: 'Pagado',
       pendiente: 'Pendiente',
       vencido: 'Vencido',
+      parcial: 'Parcial',
       anulado: 'Anulado',
     }[p.estado] || p.estado || '—',
   }
-}
-
-function mensajeCobroPendiente({ alumno, monto, concepto, mesLabel, academiaNombre }) {
-  const nombre = alumno ? `${alumno.nombres} ${alumno.apellidos}`.trim() : 'su hijo/a o familiar'
-  const partes = [
-    `Hola 👋 Somos *${academiaNombre}*.`,
-    `Le escribimos por la *mensualidad pendiente* a nombre de *${nombre}* por *${formatMoney(monto)}*.`,
-  ]
-  if (mesLabel) partes.push(`📅 Período: *${mesLabel}*.`)
-  else if (concepto) partes.push(`📌 Concepto: ${concepto}.`)
-  partes.push('¿Podría confirmarnos el pago o coordinar cuando lo realiza? ¡Muchas gracias!')
-  return partes.join('\n')
 }
 
 function normalizeMonthInput(isoDay) {
@@ -155,6 +156,12 @@ export default function PagosPage() {
   const [cobroFecha, setCobroFecha] = useState(() => hoyISO())
   const [cobroMetodo, setCobroMetodo] = useState('efectivo')
   const [cobroSaving, setCobroSaving] = useState(false)
+  const [cobroMonto, setCobroMonto] = useState('')
+  const [abonosPorPago, setAbonosPorPago] = useState({})
+  const [editPago, setEditPago] = useState(null)
+  const [editSaving, setEditSaving] = useState(false)
+  const [recWa, setRecWa] = useState(null)
+  const [recWaBusy, setRecWaBusy] = useState(false)
   const [listError, setListError] = useState(null)
   const [proximosVencer, setProximosVencer] = useState([])
   const [planes, setPlanes] = useState([])
@@ -163,20 +170,16 @@ export default function PagosPage() {
   const [planDraft, setPlanDraft] = useState({})
   const [planSaving, setPlanSaving] = useState(null)
   const [mesEstadisticasYm, setMesEstadisticasYm] = useState(() => ymDesdeFechaRef())
-  const [form, setForm] = useState({
+  const [form, setForm] = useState(() => ({
     id_alumno: '',
     concepto: 'Mensualidad',
     monto: 80,
     descuento: 0,
     fecha_pago: hoyISO(),
-    mes_correspondiente: `${new Date().toISOString().slice(0, 7)}-01`,
+    ...periodoInicialNuevoPago(),
     metodo_pago: 'efectivo',
     observaciones: '',
-  })
-
-  useEffect(() => {
-    fetchAll()
-  }, [])
+  }))
 
   useEffect(() => {
     if (!showModal) return
@@ -186,7 +189,7 @@ export default function PagosPage() {
       monto: 80,
       descuento: 0,
       fecha_pago: hoyISO(),
-      mes_correspondiente: `${new Date().toISOString().slice(0, 7)}-01`,
+      ...periodoInicialNuevoPago(),
       metodo_pago: 'efectivo',
       observaciones: '',
     })
@@ -210,7 +213,7 @@ export default function PagosPage() {
     setForm((prev) => ({ ...prev, monto: Number(mPlan) }))
   }, [form.id_alumno, alumnos, disciplina])
 
-  async function fetchAll() {
+  const fetchAll = useCallback(async () => {
     setLoading(true)
     setListError(null)
     try {
@@ -231,6 +234,7 @@ export default function PagosPage() {
       setPlanes(planesData || [])
       setProgramas(programasData || [])
       setPlanDraft(Object.fromEntries((planesData || []).map((p) => [p.id_plan, String(p.monto)])))
+      let listaPagos = []
       if (errPagos) {
         console.error(errPagos)
         const retry = await supabase
@@ -241,12 +245,37 @@ export default function PagosPage() {
         if (retry.error) {
           setListError(retry.error.message || String(retry.error))
           setPagos([])
+          listaPagos = []
         } else {
-          setPagos(retry.data || [])
+          listaPagos = retry.data || []
+          setPagos(listaPagos)
           setListError(`Pagos (sin enlaces): ${errPagos.message}`)
         }
       } else {
-        setPagos(pagosData || [])
+        listaPagos = pagosData || []
+        setPagos(listaPagos)
+      }
+      try {
+        const ids = listaPagos.map((p) => p.id_pago).filter(Boolean)
+        if (ids.length) {
+          const { data: abData, error: errAb } = await supabase
+            .from('pago_abono')
+            .select('*, metodo_cat:metodo_pago!id_metodo(nombre)')
+            .in('id_pago', ids)
+            .order('fecha_pago', { ascending: true })
+          if (!errAb) {
+            const map = {}
+            ;(abData || []).forEach((a) => {
+              if (!map[a.id_pago]) map[a.id_pago] = []
+              map[a.id_pago].push(a)
+            })
+            setAbonosPorPago(map)
+          }
+        } else {
+          setAbonosPorPago({})
+        }
+      } catch {
+        setAbonosPorPago({})
       }
       setAlumnos(alumnosData || [])
 
@@ -262,6 +291,44 @@ export default function PagosPage() {
       setListError(e?.message || String(e))
     } finally {
       setLoading(false)
+    }
+  }, [])
+
+  useEffect(() => { fetchAll() }, [fetchAll])
+  useAcademiaRealtime(fetchAll)
+
+  async function cargarRecordatoriosWa() {
+    try {
+      const res = await adminFetch('/api/admin/academia/recordatorios')
+      const json = await res.json()
+      if (res.ok) setRecWa(json)
+    } catch {
+      /* ignore */
+    }
+  }
+
+  useEffect(() => {
+    cargarRecordatoriosWa()
+  }, [])
+
+  async function ejecutarRecordatoriosAhora({ forzar = false } = {}) {
+    setRecWaBusy(true)
+    try {
+      const res = await adminFetch('/api/admin/academia/recordatorios', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ forzar }),
+      })
+      const json = await res.json()
+      if (!res.ok) throw new Error(json.error || 'Error')
+      alert(
+        `Recordatorios: ${json.enviados} enviados · ${json.manual} listos manual · ${json.fallidos} fallidos · ${json.omitidos} omitidos`,
+      )
+      await cargarRecordatoriosWa()
+    } catch (err) {
+      alert(err.message || 'No se pudo ejecutar')
+    } finally {
+      setRecWaBusy(false)
     }
   }
 
@@ -297,7 +364,9 @@ export default function PagosPage() {
         monto: parseFloat(form.monto),
         descuento: parseFloat(form.descuento || 0),
         fecha_pago: form.fecha_pago,
-        mes_correspondiente: form.mes_correspondiente || null,
+        mes_correspondiente: form.periodo_desde ? `${form.periodo_desde.slice(0, 7)}-01` : (form.mes_correspondiente || null),
+        periodo_desde: form.periodo_desde || null,
+        periodo_hasta: form.periodo_hasta || null,
         metodo_pago: form.metodo_pago || 'efectivo',
         observaciones: form.observaciones?.trim() || null,
         estado: 'pagado',
@@ -327,6 +396,7 @@ export default function PagosPage() {
     const m = (p.metodo_pago || '').toLowerCase()
     const ok = ['efectivo', 'transferencia', 'yape', 'plin'].includes(m)
     setCobroMetodo(ok ? m : 'efectivo')
+    setCobroMonto(String(saldoCuota(p).toFixed(2)))
     setCobroSheet(p)
   }
 
@@ -342,23 +412,31 @@ export default function PagosPage() {
         .select('id_metodo')
         .eq('codigo', codMet)
         .maybeSingle()
-      const res = await adminFetch('/api/admin/academia/pagos/cobrar', {
+      const montoAb = parseFloat(cobroMonto)
+      if (!Number.isFinite(montoAb) || montoAb <= 0) throw new Error('Indica un monto de abono válido.')
+
+      const res = await adminFetch('/api/admin/academia/pagos/abonar', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           id_pago: cobroSheet.id_pago,
           fecha_pago: cobroFecha,
-          monto_final: cobroSheet.monto_final || cobroSheet.monto,
+          monto: montoAb,
           id_metodo: m?.id_metodo ?? null,
+          metodo_pago: cobroMetodo,
         }),
       })
       const json = await res.json()
       if (!res.ok) throw new Error(json.error || 'Error al cobrar')
       const pagado = json.pago
+      const abono = json.abono
       setReciboListo({
         ...cobroSheet,
         ...pagado,
-        estado: 'pagado',
+        monto: abono?.monto ?? montoAb,
+        monto_final: abono?.monto ?? montoAb,
+        numero_recibo: abono?.numero_recibo || pagado?.numero_recibo,
+        estado: pagado?.estado,
         fecha_pago: cobroFecha,
         metodo_pago: cobroMetodo,
       })
@@ -368,6 +446,70 @@ export default function PagosPage() {
       alert('No se pudo registrar el cobro: ' + (err.message || err))
     } finally {
       setCobroSaving(false)
+    }
+  }
+
+  async function guardarEdicionPago() {
+    if (!editPago) return
+    setEditSaving(true)
+    try {
+      const res = await adminFetch('/api/admin/academia/pagos/gestion', {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          id_pago: editPago.id_pago,
+          monto: editPago.monto,
+          descuento: editPago.descuento,
+          concepto: editPago.concepto,
+          observaciones: editPago.observaciones,
+          fecha_vencimiento: editPago.fecha_vencimiento || null,
+          periodo_desde: editPago.periodo_desde || null,
+          periodo_hasta: editPago.periodo_hasta || null,
+          fecha_pago: editPago.fecha_pago,
+          metodo_pago: editPago.metodo_pago,
+        }),
+      })
+      const json = await res.json()
+      if (!res.ok) throw new Error(json.error || 'No se pudo guardar')
+      setEditPago(null)
+      await fetchAll()
+    } catch (err) {
+      alert(err.message || 'Error al editar')
+    } finally {
+      setEditSaving(false)
+    }
+  }
+
+  async function anularPagoRow(p) {
+    const motivo = window.prompt('Motivo de anulación (opcional):')
+    if (motivo === null) return
+    try {
+      const res = await adminFetch('/api/admin/academia/pagos/gestion', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ accion: 'anular', id_pago: p.id_pago, motivo }),
+      })
+      const json = await res.json()
+      if (!res.ok) throw new Error(json.error || 'No se pudo anular')
+      await fetchAll()
+    } catch (err) {
+      alert(err.message || 'Error')
+    }
+  }
+
+  async function eliminarAbono(idAbono) {
+    if (!window.confirm('¿Eliminar este abono? Se recalculará el saldo de la cuota.')) return
+    try {
+      const res = await adminFetch('/api/admin/academia/pagos/gestion', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ accion: 'eliminar_abono', id_abono: idAbono }),
+      })
+      const json = await res.json()
+      if (!res.ok) throw new Error(json.error || 'No se pudo eliminar')
+      await fetchAll()
+    } catch (err) {
+      alert(err.message || 'Error')
     }
   }
 
@@ -391,7 +533,9 @@ export default function PagosPage() {
   const cobradoMesSeleccion = sumaCobradoMes(pagosDisciplina, mesEstadisticasYm)
   const cobradoMesPasadoVsHoy = sumaCobradoMes(pagosDisciplina, ymMesAnteriorVsHoy)
 
-  const pendientes = pagosDisciplina.filter((p) => p.estado === 'pendiente' || p.estado === 'vencido').length
+  const pendientes = pagosDisciplina.filter(
+    (p) => (p.estado === 'pendiente' || p.estado === 'vencido' || p.estado === 'parcial') && saldoCuota(p) > 0.009,
+  ).length
 
   const filtradosOrdenados = useMemo(() => {
     const base = filtro === 'todos' ? pagosDisciplina : pagosDisciplina.filter((p) => p.estado === filtro)
@@ -427,14 +571,18 @@ export default function PagosPage() {
   )
 
   function puedeCobrarPorWa(p) {
-    const t = p.alumno?.telefono
-    return (p.estado === 'pendiente' || p.estado === 'vencido') && t && String(t).replace(/\D/g, '').length >= 9
+    const t = telefonoWhatsAppAlumno(p.alumno)
+    return (
+      (p.estado === 'pendiente' || p.estado === 'vencido' || p.estado === 'parcial')
+      && saldoCuota(p) > 0.009
+      && t
+    )
   }
 
   function linkWaPago(p) {
-    const t = p.alumno?.telefono
-    const monto = parseFloat(p.monto_final || p.monto)
-    const mesLbl = labelMesCorrespondiente(p.mes_correspondiente)
+    const t = telefonoWhatsAppAlumno(p.alumno)
+    const monto = saldoCuota(p)
+    const mesLbl = labelPeriodoPago(p)
     const msg = mensajeCobroPendiente({
       alumno: p.alumno,
       monto,
@@ -501,6 +649,80 @@ export default function PagosPage() {
             ))}
           </div>
         ) : null}
+
+        <div className="academy-card" style={{ marginBottom: 14 }}>
+          <div style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', gap: 12, alignItems: 'flex-start' }}>
+            <div>
+              <p style={{ fontSize: 14, fontWeight: 800, marginBottom: 4 }}>Recordatorios WhatsApp automáticos</p>
+              <p style={{ fontSize: 12, color: 'var(--academy-muted)', lineHeight: 1.45, maxWidth: 520 }}>
+                Todos los días a las <strong>9:00</strong> (hora Perú) se avisa a apoderados/alumnos con mensualidad que
+                vence en <strong>3 días</strong> o <strong>hoy</strong>. Cada aviso se envía una sola vez por cuota.
+              </p>
+              {recWa ? (
+                <p style={{ fontSize: 12, marginTop: 8, color: recWa.apiConfigurada ? '#15803d' : '#b45309', fontWeight: 600 }}>
+                  {recWa.apiConfigurada
+                    ? 'Envío automático por API: activo'
+                    : 'API no configurada: el cron deja mensajes en «listo manual» — usa los enlaces o configura WhatsApp Cloud en Vercel'}
+                </p>
+              ) : null}
+            </div>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 8, minWidth: 200 }}>
+              <button
+                type="button"
+                className="ios-btn ios-btn-primary"
+                style={{ height: 40 }}
+                disabled={recWaBusy}
+                onClick={() => ejecutarRecordatoriosAhora()}
+              >
+                {recWaBusy ? 'Enviando…' : 'Enviar recordatorios de hoy'}
+              </button>
+              <button
+                type="button"
+                className="ios-btn ios-btn-ghost"
+                style={{ height: 36, fontSize: 13 }}
+                disabled={recWaBusy}
+                onClick={() => ejecutarRecordatoriosAhora({ forzar: true })}
+              >
+                Reenviar (forzar)
+              </button>
+            </div>
+          </div>
+          {recWa ? (
+            <div style={{ marginTop: 14, display: 'grid', gap: 10, gridTemplateColumns: 'repeat(auto-fit, minmax(240px, 1fr))' }}>
+              <div style={{ padding: 12, borderRadius: 12, background: 'var(--academy-surface-2)' }}>
+                <strong style={{ fontSize: 13 }}>En 3 días ({recWa.pendientes.antes_3d})</strong>
+                <ul style={{ margin: '8px 0 0', paddingLeft: 18, fontSize: 12, color: 'var(--academy-muted)' }}>
+                  {(recWa.preview?.antes_3d || []).map((x) => (
+                    <li key={x.id_pago} style={{ marginBottom: 4 }}>
+                      {x.alumno}
+                      {x.wa ? (
+                        <a href={x.wa} target="_blank" rel="noreferrer" style={{ marginLeft: 6, fontWeight: 700 }}>
+                          WA
+                        </a>
+                      ) : ' · sin teléfono'}
+                    </li>
+                  ))}
+                </ul>
+              </div>
+              <div style={{ padding: 12, borderRadius: 12, background: 'var(--academy-surface-2)' }}>
+                <strong style={{ fontSize: 13 }}>Vence hoy ({recWa.pendientes.dia_vence})</strong>
+                <ul style={{ margin: '8px 0 0', paddingLeft: 18, fontSize: 12, color: 'var(--academy-muted)' }}>
+                  {(recWa.preview?.dia_vence || []).map((x) => (
+                    <li key={x.id_pago} style={{ marginBottom: 4 }}>
+                      {x.alumno}
+                      {x.wa ? (
+                        <a href={x.wa} target="_blank" rel="noreferrer" style={{ marginLeft: 6, fontWeight: 700 }}>
+                          WA
+                        </a>
+                      ) : ' · sin teléfono'}
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            </div>
+          ) : null}
+        </div>
+
         {listError && (
           <div
             role="alert"
@@ -712,11 +934,16 @@ export default function PagosPage() {
             <div>
               {filtradosOrdenados.map((p) => {
                 const a = p.alumno
-                const monto = parseFloat(p.monto_final || p.monto)
-                const mesLbl = labelMesCorrespondiente(p.mes_correspondiente)
+                const totalCuota = montoCuota(p)
+                const abonadoCuota = montoAbonado(p)
+                const saldoRestante = saldoCuota(p)
+                const mesLbl = labelPeriodoPago(p)
                 const badgeSt = badgeCuotaMensualidadOPorEstado(p)
                 const claseCuotaVisual = esMensualidadPago(p) ? clasificarCuotaMensualidadVisual(p) : null
-                const esPendiente = p.estado === 'pendiente' || p.estado === 'vencido'
+                const esPendiente =
+                  (p.estado === 'pendiente' || p.estado === 'vencido' || p.estado === 'parcial')
+                  && saldoRestante > 0.009
+                const abonosLista = abonosPorPago[p.id_pago] || []
                 const cobrarWa = puedeCobrarPorWa(p)
                 const urlWa = cobrarWa ? linkWaPago(p) : null
                 const filaBg =
@@ -822,8 +1049,14 @@ export default function PagosPage() {
                       >
                         <div style={{ textAlign: 'right' }}>
                           <p style={{ fontWeight: 700, fontSize: 15, letterSpacing: -0.3, color: 'var(--label)' }}>
-                            {formatMoney(monto)}
+                            {formatMoney(totalCuota)}
                           </p>
+                          {p.estado === 'parcial' || abonadoCuota > 0 ? (
+                            <p style={{ fontSize: 11, color: '#B45309', fontWeight: 600, marginTop: 2 }}>
+                              Abonado {formatMoney(abonadoCuota)}
+                              {saldoRestante > 0.009 ? ` · Saldo ${formatMoney(saldoRestante)}` : ''}
+                            </p>
+                          ) : null}
                           {p.descuento > 0 ? (
                             <p style={{ fontSize: 11, color: '#1A7A34', fontWeight: 600, marginTop: 2 }}>
                               −{formatMoney(p.descuento)} dto.
@@ -858,9 +1091,65 @@ export default function PagosPage() {
                               Recibo PDF
                             </button>
                           ) : null}
+                          {p.estado !== 'anulado' ? (
+                            <div className="ios-hstack" style={{ gap: 6, marginTop: 6, flexWrap: 'wrap', justifyContent: 'flex-end' }}>
+                              <button
+                                type="button"
+                                className="ios-btn ios-btn-ghost"
+                                style={{ height: 30, fontSize: 11 }}
+                                onClick={() => setEditPago({ ...p })}
+                              >
+                                Editar
+                              </button>
+                              <button
+                                type="button"
+                                className="ios-btn ios-btn-ghost"
+                                style={{ height: 30, fontSize: 11, color: 'var(--red)' }}
+                                onClick={() => anularPagoRow(p)}
+                              >
+                                Anular
+                              </button>
+                            </div>
+                          ) : null}
                         </div>
                       </div>
                     </div>
+                    {abonosLista.length > 0 && (
+                      <div style={{ padding: '0 12px 10px 56px', fontSize: 12, color: 'var(--label3)' }}>
+                        <p style={{ fontWeight: 700, color: 'var(--label)', marginBottom: 6 }}>Abonos registrados</p>
+                        {abonosLista.map((ab) => (
+                          <div key={ab.id_abono} style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 4 }}>
+                            <span>
+                              {formatFecha(ab.fecha_pago)} · {formatMoney(ab.monto)}
+                              {ab.numero_recibo ? ` · Recibo ${ab.numero_recibo}` : ''}
+                            </span>
+                            <button
+                              type="button"
+                              className="ios-btn ios-btn-ghost"
+                              style={{ height: 26, fontSize: 10 }}
+                              onClick={() => setReciboListo({
+                                ...p,
+                                monto: ab.monto,
+                                monto_final: ab.monto,
+                                fecha_pago: ab.fecha_pago,
+                                numero_recibo: ab.numero_recibo,
+                                metodo_pago: ab.metodo_pago,
+                              })}
+                            >
+                              Recibo
+                            </button>
+                            <button
+                              type="button"
+                              className="ios-btn ios-btn-ghost"
+                              style={{ height: 26, fontSize: 10, color: 'var(--red)' }}
+                              onClick={() => eliminarAbono(ab.id_abono)}
+                            >
+                              Quitar
+                            </button>
+                          </div>
+                        ))}
+                      </div>
+                    )}
                     {esPendiente && (
                       <div style={{ padding: '0 12px 14px 56px' }}>
                         <div
@@ -889,7 +1178,8 @@ export default function PagosPage() {
                               >
                                 {iconoDeudaCritica ? 'warning' : 'schedule'}
                               </span>
-                              {textoCintaCobro} · {formatMoney(monto)}
+                              {textoCintaCobro} · Saldo {formatMoney(saldoRestante)}
+                              {abonadoCuota > 0 ? ` (de ${formatMoney(totalCuota)})` : ''}
                             </p>
                             <p style={{ fontSize: 11, color: 'var(--label3)', lineHeight: 1.45 }}>
                               Mensaje listo para WhatsApp con el monto y el período
@@ -937,7 +1227,7 @@ export default function PagosPage() {
                               <span className="material-symbols-rounded" style={{ fontSize: 20 }}>
                                 {busy ? 'hourglass_empty' : 'task_alt'}
                               </span>
-                              {busy ? 'Guardando…' : 'Registrar cobro'}
+                              {busy ? 'Guardando…' : p.estado === 'parcial' ? 'Registrar abono' : 'Registrar cobro'}
                             </button>
                           </div>
                         </div>
@@ -1090,16 +1380,36 @@ export default function PagosPage() {
                       placeholder="0"
                     />
                   </PagoRow>
-                  <PagoRow label="Mes cubre">
+                  <PagoRow label="Atajo mes">
                     <input
                       type="month"
-                      value={normalizeMonthInput(form.mes_correspondiente)}
-                      onChange={(e) =>
+                      value={normalizeMonthInput(form.periodo_desde || form.mes_correspondiente)}
+                      onChange={(e) => {
+                        if (!e.target.value) return
+                        const { periodo_desde, periodo_hasta } = periodoMesCalendario(e.target.value)
                         setForm((prev) => ({
                           ...prev,
-                          mes_correspondiente: e.target.value ? `${e.target.value}-01` : prev.mes_correspondiente,
+                          periodo_desde,
+                          periodo_hasta,
+                          mes_correspondiente: `${e.target.value}-01`,
                         }))
-                      }
+                      }}
+                    />
+                  </PagoRow>
+                  <PagoRow label="Cubre desde *">
+                    <input
+                      type="date"
+                      required
+                      value={form.periodo_desde || ''}
+                      onChange={(e) => setForm((prev) => ({ ...prev, periodo_desde: e.target.value }))}
+                    />
+                  </PagoRow>
+                  <PagoRow label="Cubre hasta *">
+                    <input
+                      type="date"
+                      required
+                      value={form.periodo_hasta || ''}
+                      onChange={(e) => setForm((prev) => ({ ...prev, periodo_hasta: e.target.value }))}
                     />
                   </PagoRow>
                 </PagoFormSection>
@@ -1212,15 +1522,29 @@ export default function PagosPage() {
                   : '—'}
               </p>
               <p style={{ fontSize: 13, color: 'var(--label3)', marginTop: 4 }}>
-                {formatMoney(parseFloat(cobroSheet.monto_final || cobroSheet.monto))}
-                {labelMesCorrespondiente(cobroSheet.mes_correspondiente)
-                  ? ` · ${labelMesCorrespondiente(cobroSheet.mes_correspondiente)}`
+                Total {formatMoney(montoCuota(cobroSheet))}
+                {montoAbonado(cobroSheet) > 0 ? ` · Abonado ${formatMoney(montoAbonado(cobroSheet))}` : ''}
+                {labelPeriodoPago(cobroSheet)
+                  ? ` · ${labelPeriodoPago(cobroSheet)}`
                   : ''}
               </p>
             </div>
 
             <div style={{ padding: '14px 16px 18px' }}>
-              <PagoFormSection titulo="¿Cuándo y cómo se pagó?">
+              <PagoFormSection titulo="Abono o cobro total">
+                <PagoRow label="Monto S/ *">
+                  <input
+                    type="number"
+                    min="0.01"
+                    step="0.01"
+                    max={saldoCuota(cobroSheet)}
+                    value={cobroMonto}
+                    onChange={(e) => setCobroMonto(e.target.value)}
+                  />
+                </PagoRow>
+                <p style={{ fontSize: 11, color: 'var(--label3)', margin: '0 0 8px' }}>
+                  Saldo pendiente: <strong>{formatMoney(saldoCuota(cobroSheet))}</strong>. Puedes cobrar en varias partes.
+                </p>
                 <PagoRow label="Fecha cobro *">
                   <input type="date" value={cobroFecha} onChange={(e) => setCobroFecha(e.target.value)} required />
                 </PagoRow>
@@ -1234,7 +1558,7 @@ export default function PagosPage() {
                 </PagoRow>
               </PagoFormSection>
               <p style={{ fontSize: 11, color: 'var(--label3)', marginTop: 14, lineHeight: 1.45, padding: '0 4px' }}>
-                Al confirmar, el movimiento pasa a <strong>Pagado</strong> con estos datos. Puedes editar la fecha si el pago fue en otro día.
+                Cada abono genera su recibo. Si el monto cubre el saldo, la cuota queda <strong>Pagada</strong>.
               </p>
             </div>
 
@@ -1265,6 +1589,62 @@ export default function PagosPage() {
               >
                 {cobroSaving ? 'Guardando…' : 'Confirmar pago'}
               </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {editPago && (
+        <div
+          className="ios-sheet-overlay anim-fade-in flex items-end sm:items-center justify-center p-0 sm:p-5"
+          style={{ zIndex: 126 }}
+          onClick={() => !editSaving && setEditPago(null)}
+        >
+          <div
+            className="ios-sheet anim-fade-up max-h-[90dvh] overflow-y-auto w-full sm:max-w-[480px] sm:!rounded-[28px]"
+            onClick={(e) => e.stopPropagation()}
+            role="dialog"
+            aria-modal="true"
+          >
+            <div style={{ padding: '18px 20px 14px', borderBottom: '0.5px solid var(--separator)' }}>
+              <h2 style={{ fontSize: 18, fontWeight: 700 }}>Corregir pago</h2>
+              <p style={{ fontSize: 13, color: 'var(--label3)', marginTop: 6 }}>
+                Cambia monto, concepto, vencimiento o fechas. Los abonos ya cobrados se mantienen.
+              </p>
+            </div>
+            <div style={{ padding: 16 }}>
+              <PagoFormSection titulo="Datos del movimiento">
+                <PagoRow label="Concepto">
+                  <input value={editPago.concepto || ''} onChange={(e) => setEditPago((x) => ({ ...x, concepto: e.target.value }))} />
+                </PagoRow>
+                <PagoRow label="Monto S/">
+                  <input type="number" step="0.01" value={editPago.monto} onChange={(e) => setEditPago((x) => ({ ...x, monto: e.target.value }))} />
+                </PagoRow>
+                <PagoRow label="Descuento S/">
+                  <input type="number" step="0.01" value={editPago.descuento || 0} onChange={(e) => setEditPago((x) => ({ ...x, descuento: e.target.value }))} />
+                </PagoRow>
+                <PagoRow label="Vence">
+                  <input type="date" value={editPago.fecha_vencimiento || ''} onChange={(e) => setEditPago((x) => ({ ...x, fecha_vencimiento: e.target.value }))} />
+                </PagoRow>
+                <PagoRow label="Periodo desde">
+                  <input type="date" value={editPago.periodo_desde || ''} onChange={(e) => setEditPago((x) => ({ ...x, periodo_desde: e.target.value }))} />
+                </PagoRow>
+                <PagoRow label="Periodo hasta">
+                  <input type="date" value={editPago.periodo_hasta || ''} onChange={(e) => setEditPago((x) => ({ ...x, periodo_hasta: e.target.value }))} />
+                </PagoRow>
+                {editPago.estado === 'pagado' ? (
+                  <PagoRow label="Fecha cobro">
+                    <input type="date" value={editPago.fecha_pago || ''} onChange={(e) => setEditPago((x) => ({ ...x, fecha_pago: e.target.value }))} />
+                  </PagoRow>
+                ) : null}
+                <PagoRow label="Notas">
+                  <textarea rows={2} value={editPago.observaciones || ''} onChange={(e) => setEditPago((x) => ({ ...x, observaciones: e.target.value }))} />
+                </PagoRow>
+              </PagoFormSection>
+            </div>
+            <div style={{ padding: '12px 16px 20px', display: 'flex', gap: 10, borderTop: '0.5px solid var(--separator)' }}>
+              <button type="button" className="ios-btn ios-btn-ghost" style={{ flex: 1, height: 46 }} disabled={editSaving} onClick={() => setEditPago(null)}>Cancelar</button>
+              <button type="button" className="ios-btn ios-btn-primary" style={{ flex: 2, height: 46 }} disabled={editSaving} onClick={guardarEdicionPago}>{editSaving ? 'Guardando…' : 'Guardar cambios'}</button>
             </div>
           </div>
         </div>

@@ -10,10 +10,14 @@ export const DIAS_HORARIO = [
 ]
 
 export const PRESETS_DIAS = [
-  { id: 'lmv', label: 'Lun · Mié · Vie', dias: [1, 3, 5] },
-  { id: 'maj', label: 'Mar · Jue', dias: [2, 4] },
-  { id: 'lv', label: 'Lun a Vie', dias: [1, 2, 3, 4, 5] },
+  { id: '2maj', label: '2 días · Mar · Jue', dias: [2, 4] },
+  { id: '2lm', label: '2 días · Lun · Mié', dias: [1, 3] },
+  { id: '2mv', label: '2 días · Mié · Vie', dias: [3, 5] },
+  { id: '3lmv', label: '3 días · Lun · Mié · Vie', dias: [1, 3, 5] },
+  { id: '4lv', label: '4 días · Lun a Jue', dias: [1, 2, 3, 4] },
+  { id: '5lv', label: '5 días · Lun a Vie', dias: [1, 2, 3, 4, 5] },
   { id: 'sab', label: 'Sábado', dias: [6] },
+  { id: 'dly', label: 'Domingo', dias: [7] },
 ]
 
 export function normalizarDias(dias) {
