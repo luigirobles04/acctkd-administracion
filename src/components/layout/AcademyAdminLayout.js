@@ -20,11 +20,13 @@ import {
   Search,
   Download,
   Sparkles,
+  ScrollText,
 } from 'lucide-react'
 import ModuleIcon from '@/components/ui/ModuleIcon'
 import SupabaseConfigBanner from './SupabaseConfigBanner'
 import PreviewDeploymentRedirect from './PreviewDeploymentRedirect'
-import { logout, getCurrentUser, isAdminCampeonato } from '@/lib/services/auth.service'
+import { logout, getCurrentUser, isAdminCampeonato, rolNombreFromUser } from '@/lib/services/auth.service'
+import { academiaMenuFiltrado } from '@/lib/academia/permisos'
 import { registerServiceWorker } from '@/lib/offline/queue'
 
 const THEME_KEY = 'acctkd_academy_theme'
@@ -41,6 +43,7 @@ const MENU_FULL = [
   { href: '/admin/reportes', label: 'Reportes', icon: BarChart3, bg: '#ffedd5', fg: '#ea580c' },
   { href: '/admin/campeonatos', label: 'Eventos', icon: Trophy, bg: '#fee2e2', fg: '#dc2626' },
   { href: '/admin/usuarios', label: 'Usuarios', icon: Users, bg: '#e2e8f0', fg: '#334155' },
+  { href: '/admin/auditoria', label: 'Auditoría', icon: ScrollText, bg: '#f1f5f9', fg: '#475569', soloAdmin: true },
 ]
 
 const MENU_CAMPEONATO = [
@@ -73,7 +76,12 @@ export default function AcademyAdminLayout({ children, title, subtitle, actions 
   const [tutorialStep, setTutorialStep] = useState(null)
   const [installEvent, setInstallEvent] = useState(null)
 
-  const menu = useMemo(() => (isAdminCampeonato(user) ? MENU_CAMPEONATO : MENU_FULL), [user])
+  const menu = useMemo(() => {
+    if (isAdminCampeonato(user)) return MENU_CAMPEONATO
+    const rol = rolNombreFromUser(user) || user?.rol
+    const base = MENU_FULL.filter((item) => !item.soloAdmin || rol === 'admin' || rol === 'organizador')
+    return academiaMenuFiltrado(rol, base)
+  }, [user])
 
   useEffect(() => {
     const raw = getCurrentUser()

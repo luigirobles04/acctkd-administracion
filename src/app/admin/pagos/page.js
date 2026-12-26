@@ -20,6 +20,7 @@ import { actualizarMontoPlan, listarPlanes } from '@/lib/services/alumno.service
 import { obtenerNumeroRecibo, asegurarNumeroRecibo } from '@/lib/academia/recibo.service'
 import { generarReciboPdf } from '@/lib/academia/recibo-pdf'
 import ReciboPreview from '@/components/pagos/ReciboPreview'
+import { adminFetch } from '@/lib/admin-client'
 
 const PRIORIDAD_ESTADO = { vencido: 0, pendiente: 1, pagado: 2, anulado: 3 }
 
@@ -350,24 +351,25 @@ export default function PagosPage() {
         .select('id_metodo')
         .eq('codigo', codMet)
         .maybeSingle()
-      const { error } = await sb
-        .from('pago')
-        .update({
-          estado: 'pagado',
+      const res = await adminFetch('/api/admin/academia/pagos/cobrar', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          id_pago: cobroSheet.id_pago,
           fecha_pago: cobroFecha,
-          fecha_vencimiento: null,
-          metodo_pago: cobroMetodo,
+          monto_final: cobroSheet.monto_final || cobroSheet.monto,
           id_metodo: m?.id_metodo ?? null,
-        })
-        .eq('id_pago', cobroSheet.id_pago)
-      if (error) throw error
-      const numero = await asegurarNumeroRecibo(cobroSheet)
+        }),
+      })
+      const json = await res.json()
+      if (!res.ok) throw new Error(json.error || 'Error al cobrar')
+      const pagado = json.pago
       setReciboListo({
         ...cobroSheet,
+        ...pagado,
         estado: 'pagado',
         fecha_pago: cobroFecha,
         metodo_pago: cobroMetodo,
-        numero_recibo: numero,
       })
       setCobroSheet(null)
       await fetchAll()

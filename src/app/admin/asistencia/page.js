@@ -7,9 +7,7 @@ import {
   listarAsistenciaRangoTurno,
   listarAsistenciaDiaTodosLosTurnos,
   listarAsistenciaRangoTodosLosTurnos,
-  marcarAsistencia,
   marcarTodosPresentes,
-  quitarAsistencia,
   buscarAlumnosParaAsistencia,
   ESTADOS,
   turnoTieneSesionEsteDia,
@@ -17,6 +15,7 @@ import {
   finSemanaDomingoISO,
   rangoMesContainingISO,
 } from '@/lib/services/asistencia.service'
+import { marcarAsistenciaApi, quitarAsistenciaApi } from '@/lib/academia/asistencia-api'
 import { formatFechaLarga, formatFecha, hoyISO, DIAS_SEMANA } from '@/lib/utils/format'
 import BeltIcon from '@/components/ui/BeltIcon'
 import { etiquetaCinturon } from '@/lib/academia/cinturon'
@@ -224,7 +223,7 @@ export default function AsistenciaPage() {
 
     try {
       if (quitarVisita) {
-        await quitarAsistencia({ idClase, idAlumno })
+        await quitarAsistenciaApi({ idClase, idAlumno })
         const sacar = (prev) => prev.filter((f) => f.alumno.id_alumno !== idAlumno)
         if (!idsTurnos.esTodos && modoVista === 'dia') setFilasSingle(sacar)
         if (bloquesDia?.length && idsTurnos.esTodos) {
@@ -236,7 +235,7 @@ export default function AsistenciaPage() {
         }
         mostrarToast('Quitado de la lista')
       } else {
-        await marcarAsistencia({ idClase, idAlumno, estado })
+        await marcarAsistenciaApi({ idClase, idAlumno, estado })
         mostrarToast('Guardado')
       }
     } catch (e) {

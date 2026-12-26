@@ -1,5 +1,5 @@
-/** Roles con acceso al panel admin de campeonatos */
-export const ROLES_PANEL = new Set(['admin', 'admin_campeonato', 'organizador'])
+/** Roles con acceso al panel admin de campeonatos y APIs /api/admin/* (academia) */
+export const ROLES_PANEL = new Set(['admin', 'admin_campeonato', 'organizador', 'caja', 'maestro', 'maestro_academia'])
 
 /** Roles que pueden registrar resultados en pista (web /arbitro) */
 export const ROLES_ARBITRO = new Set(['admin', 'admin_campeonato', 'organizador', 'arbitro_mesa'])

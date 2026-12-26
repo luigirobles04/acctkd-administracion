@@ -4,7 +4,8 @@ import { useRouter, usePathname } from 'next/navigation'
 import Sidebar, { TABS } from './Sidebar'
 import SupabaseConfigBanner from './SupabaseConfigBanner'
 import PreviewDeploymentRedirect from './PreviewDeploymentRedirect'
-import { getCurrentUser, isAdminPanel, isAdminCampeonato } from '@/lib/services/auth.service'
+import { getCurrentUser, isAdminPanel, isAdminCampeonato, rolNombreFromUser } from '@/lib/services/auth.service'
+import { academiaRutaPermitida } from '@/lib/academia/permisos'
 import { festcupAllowedPath, isFestcupEventAdmin } from '@/lib/festcup-event-admin'
 import FestcupAdminLayout from './FestcupAdminLayout'
 import AcademyAdminLayout from './AcademyAdminLayout'
@@ -33,6 +34,10 @@ export default function AdminLayout({ children, title, subtitle, actions }) {
     setCampeonatoOnly(isAdminCampeonato(user))
     if (isAdminCampeonato(user) && !pathname.startsWith('/admin/campeonatos')) {
       router.replace('/admin/campeonatos')
+    }
+    const rol = rolNombreFromUser(user) || (typeof user.rol === 'string' ? user.rol : user.rol?.nombre)
+    if (!isAdminCampeonato(user) && !isFestcupEventAdmin(user) && rol && !academiaRutaPermitida(rol, pathname)) {
+      router.replace(rol === 'caja' ? '/admin/pagos' : '/admin/asistencia')
     }
   }, [router, pathname])
 

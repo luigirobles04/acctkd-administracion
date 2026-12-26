@@ -50,6 +50,10 @@ export function logout() {
   localStorage.removeItem(SESSION_KEY)
 }
 
+export function rolNombreFromUser(user) {
+  return rolNombre(user)
+}
+
 function rolNombre(user) {
   if (!user) return null
   if (typeof user.rol === 'string') return user.rol
@@ -82,9 +86,24 @@ export function isArbitroMesa(user) {
   return rolNombre(user) === 'arbitro_mesa'
 }
 
-/** Cualquier rol con acceso al panel admin (incluye admin_campeonato). */
+export function isCaja(user) {
+  return rolNombre(user) === 'caja'
+}
+
+export function isMaestroAcademia(user) {
+  const r = rolNombre(user)
+  return r === 'maestro_academia' || r === 'maestro'
+}
+
+/** Cualquier rol con acceso al panel admin academia o FestCup. */
 export function isAdminPanel(user) {
-  return isAdmin(user) || isAdminCampeonato(user)
+  return (
+    isAdmin(user)
+    || isAdminCampeonato(user)
+    || isOrganizador(user)
+    || isCaja(user)
+    || isMaestroAcademia(user)
+  )
 }
 
 export function landingPorRol(user) {
@@ -92,9 +111,11 @@ export function landingPorRol(user) {
   const u = `${user?.username || ''}`.toUpperCase()
   if (u === 'FESTCUP26' || u === 'ADMIN.FESTCUP') return '/admin/festcup'
   if (isAdmin(user)) return '/admin/dashboard'
+  if (isCaja(user)) return '/admin/pagos'
+  if (isMaestroAcademia(user)) return '/admin/asistencia'
   if (isAdminCampeonato(user)) return '/admin/campeonatos'
   if (isArbitroMesa(user)) return '/arbitro'
   if (isRepresentante(user)) return '/portal'
-  if (isMaestro(user)) return '/maestro/clases'
+  if (isMaestro(user)) return '/admin/asistencia'
   return '/alumno/dashboard'
 }

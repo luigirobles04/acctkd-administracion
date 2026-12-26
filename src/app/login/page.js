@@ -221,6 +221,12 @@ export default function LoginPage() {
               Regístrate aquí
             </a>
           </p>
+          <p style={{ textAlign: 'center', marginTop: 10, fontSize: 13, color: 'rgba(235,235,245,0.55)' }}>
+            ¿Eres apoderado?{' '}
+            <Link href="/apoderado" style={{ color: '#FF8A80', fontWeight: 600, textDecoration: 'none' }}>
+              Portal familias
+            </Link>
+          </p>
         </form>
 
         {/* Pie */}
