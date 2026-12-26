@@ -131,7 +131,7 @@ export default function DashboardPage() {
         listarProgramas().catch(() => []),
       ])
 
-      const alumnosDisc = alumnosActivosDeDisciplina(alumnosActivos, disciplina.codigo)
+      const alumnosDisc = alumnosActivosDeDisciplina(alumnosActivos, disciplina.codigo, planesData || [])
       const idsDisciplina = new Set(alumnosDisc.map((a) => a.id_alumno))
       const programaActivo = (programasData || []).find((p) => p.codigo === disciplina.codigo)
 

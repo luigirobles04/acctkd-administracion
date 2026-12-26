@@ -81,21 +81,47 @@ export function alumnoEnDisciplina(alumno, codigo) {
   return talleresActivos(alumno).some((m) => m.programa?.codigo === codigo)
 }
 
-/** Alumnos activos visibles en una disciplina (TKD incluye legacy sin matrícula explícita). */
-export function alumnosActivosDeDisciplina(lista, codigo) {
+function todasMatriculas(alumno) {
+  return (alumno?.matriculas || alumno?.matricula || []).filter(Boolean)
+}
+
+/** Alguna matrícula (activa o no) en esa disciplina — evita que MMA “caiga” en taekwondo por legacy. */
+export function alumnoAsociadoADisciplina(alumno, codigo, planes = []) {
+  if (alumnoEnDisciplina(alumno, codigo)) return true
+  const mats = todasMatriculas(alumno)
+  if (mats.some((m) => m.programa?.codigo === codigo)) return true
+  const planCodigo = planes.find((p) => Number(p.id_plan) === Number(alumno?.id_plan))?.programa?.codigo
+  if (planCodigo === codigo && mats.length === 0) return true
+  return false
+}
+
+/** Alumnos visibles en una disciplina. TKD legacy solo si no hay ficha en otros talleres. */
+export function alumnosActivosDeDisciplina(lista, codigo, planes = []) {
   const activos = lista || []
   if (codigo === 'taekwondo') {
-    return activos.filter((a) => alumnoEnDisciplina(a, 'taekwondo') || talleresActivos(a).length === 0)
+    return activos.filter((a) => {
+      if (alumnoEnDisciplina(a, 'taekwondo')) return true
+      const mats = todasMatriculas(a)
+      if (mats.some((m) => m.programa?.codigo && m.programa.codigo !== 'taekwondo')) return false
+      if (planes.length) {
+        const pc = planes.find((p) => Number(p.id_plan) === Number(a.id_plan))?.programa?.codigo
+        if (pc && pc !== 'taekwondo') return false
+      }
+      return mats.length === 0 || mats.some((m) => m.programa?.codigo === 'taekwondo')
+    })
   }
-  return activos.filter((a) => alumnoEnDisciplina(a, codigo))
+  return activos.filter((a) => alumnoAsociadoADisciplina(a, codigo, planes))
 }
 
-export function idsAlumnosDisciplina(lista, codigo) {
-  return new Set(alumnosActivosDeDisciplina(lista, codigo).map((a) => a.id_alumno))
+export function idsAlumnosDisciplina(lista, codigo, planes = []) {
+  return new Set(alumnosActivosDeDisciplina(lista, codigo, planes).map((a) => a.id_alumno))
 }
 
-export function matriculaDeDisciplina(alumno, codigo) {
-  return talleresActivos(alumno).find((m) => m.programa?.codigo === codigo) || null
+export function matriculaDeDisciplina(alumno, codigo, { incluirInactiva = false } = {}) {
+  const activa = talleresActivos(alumno).find((m) => m.programa?.codigo === codigo)
+  if (activa) return activa
+  if (!incluirInactiva) return null
+  return todasMatriculas(alumno).find((m) => m.programa?.codigo === codigo) || null
 }
 
 export function pagoEsDeDisciplina(pago, codigo, planes = []) {

@@ -102,8 +102,8 @@ export default function AlumnosPage() {
   }, [])
 
   const deDisciplina = useMemo(
-    () => alumnosActivosDeDisciplina(alumnos, disciplina.codigo),
-    [alumnos, disciplina.codigo],
+    () => alumnosActivosDeDisciplina(alumnos, disciplina.codigo, planes),
+    [alumnos, disciplina.codigo, planes],
   )
 
   const filtrados = useMemo(() => {

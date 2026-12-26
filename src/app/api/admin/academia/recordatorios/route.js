@@ -10,7 +10,7 @@ import { mensajeRecordatorioMensualidad, telefonoWhatsAppAlumno } from '@/lib/ac
 import { labelPeriodoPago } from '@/lib/academia/periodo-pago'
 import { saldoCuota } from '@/lib/academia/pago-cuota'
 import { idsAlumnosDisciplina } from '@/lib/academia/disciplina'
-import { listarAlumnos } from '@/lib/services/alumno.service'
+import { listarAlumnos, listarPlanes } from '@/lib/services/alumno.service'
 
 export const dynamic = 'force-dynamic'
 
@@ -27,8 +27,11 @@ export async function GET(request) {
     const hoy = hoyIso()
     const academiaNombre = process.env.NEXT_PUBLIC_ACADEMIA_NOMBRE || 'ACCTKD'
     const codigoDisc = new URL(request.url).searchParams.get('d') || 'taekwondo'
-    const alumnos = await listarAlumnos().catch(() => [])
-    const idsDisciplina = idsAlumnosDisciplina(alumnos, codigoDisc)
+    const [alumnos, planes] = await Promise.all([
+      listarAlumnos().catch(() => []),
+      listarPlanes().catch(() => []),
+    ])
+    const idsDisciplina = idsAlumnosDisciplina(alumnos, codigoDisc, planes)
     const filtrarDisc = (lista) => (lista || []).filter((p) => idsDisciplina.has(p.id_alumno))
 
     const [t3Raw, hoyRaw, ultimosRes] = await Promise.all([

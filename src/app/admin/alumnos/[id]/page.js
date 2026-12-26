@@ -26,6 +26,7 @@ import AlumnoFotoEditor from '@/components/alumnos/AlumnoFotoEditor'
 import PensionAlumnoEditor from '@/components/alumnos/PensionAlumnoEditor'
 import { montoPensionAlumno } from '@/lib/academia/pension'
 import {
+  alumnoAsociadoADisciplina,
   alumnoEnDisciplina,
   matriculaDeDisciplina,
   montoDisciplina,
@@ -207,9 +208,7 @@ export default function AlumnoDetallePage() {
   const pagosDisciplina = (pagos || []).filter((p) => pagoEsDeDisciplina(p, disciplina.codigo, catalogos.planes))
   const matriculaActiva = alumno ? matriculaDeDisciplina(alumno, disciplina.codigo) : null
   const inscritoEnDisciplina = alumno
-    ? disciplina.codigo === 'taekwondo'
-      ? alumnoEnDisciplina(alumno, 'taekwondo') || talleresActivos(alumno).length === 0
-      : Boolean(matriculaActiva)
+    ? alumnoAsociadoADisciplina(alumno, disciplina.codigo, catalogos.planes)
     : false
   const planVista = matriculaActiva?.plan?.nombre || (disciplina.principal && inscritoEnDisciplina ? alumno?.plan?.nombre : null)
   const turnoVista = matriculaActiva?.turno || (disciplina.codigo === 'taekwondo' ? alumno?.turno : null)

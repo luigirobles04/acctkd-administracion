@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest'
 import {
+  alumnoAsociadoADisciplina,
   alumnoEnDisciplina,
+  alumnosActivosDeDisciplina,
   cambiarRutaDisciplina,
   hrefDisciplina,
   inicioDisciplina,
@@ -36,6 +38,20 @@ describe('disciplina helpers', () => {
     expect(inicioDisciplina('taekwondo')).toBe('/admin/dashboard')
     expect(cambiarRutaDisciplina('/admin/alumnos', '', 'ballet')).toBe('/admin/alumnos?d=ballet')
     expect(cambiarRutaDisciplina('/admin/alumnos', '?d=mma', 'taekwondo')).toBe('/admin/alumnos')
+  })
+
+  it('no lista en taekwondo a quien solo tiene matrícula MMA inactiva', () => {
+    const soloMma = {
+      id_alumno: 9,
+      id_plan: 4,
+      matriculas: [{ activo: false, programa: { codigo: 'mma' } }],
+    }
+    const planes = [
+      { id_plan: 4, programa: { codigo: 'mma' } },
+    ]
+    expect(alumnoAsociadoADisciplina(soloMma, 'mma', planes)).toBe(true)
+    expect(alumnosActivosDeDisciplina([soloMma], 'taekwondo', planes)).toHaveLength(0)
+    expect(alumnosActivosDeDisciplina([soloMma], 'mma', planes)).toHaveLength(1)
   })
 
   it('deja los cobros de taekwondo fuera de MMA', () => {

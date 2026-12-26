@@ -506,8 +506,8 @@ export default function PagosPage() {
   const ymMesAnteriorVsHoy = ymRestarMeses(ymMesActualHoy, 1)
   const programaActivo = programas.find((p) => p.codigo === disciplina.codigo)
   const alumnosDisciplina = useMemo(
-    () => alumnosActivosDeDisciplina(alumnos, disciplina.codigo),
-    [alumnos, disciplina.codigo],
+    () => alumnosActivosDeDisciplina(alumnos, disciplina.codigo, planes),
+    [alumnos, disciplina.codigo, planes],
   )
   const idsDisciplina = useMemo(() => new Set(alumnosDisciplina.map((a) => a.id_alumno)), [alumnosDisciplina])
   const pagosDisciplina = useMemo(
