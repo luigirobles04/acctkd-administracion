@@ -18,7 +18,11 @@ export default function DisciplinaTabs({ activa }) {
     }
     sync()
     window.addEventListener('popstate', sync)
-    return () => window.removeEventListener('popstate', sync)
+    window.addEventListener('acctkd-disciplina', sync)
+    return () => {
+      window.removeEventListener('popstate', sync)
+      window.removeEventListener('acctkd-disciplina', sync)
+    }
   }, [pathname])
 
   function elegir(codigo) {

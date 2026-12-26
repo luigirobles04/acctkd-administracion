@@ -11,8 +11,8 @@ export function useDisciplina() {
   const [codigo, setCodigo] = useState('taekwondo')
 
   useEffect(() => {
-    const sync = () => {
-      const next = leerDisciplinaActiva()
+    const sync = (ev) => {
+      const next = ev?.detail?.codigo || leerDisciplinaActiva()
       setCodigo(next)
       if (typeof window !== 'undefined') localStorage.setItem('acctkd_disciplina', next)
     }

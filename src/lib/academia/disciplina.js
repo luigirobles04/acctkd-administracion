@@ -40,8 +40,9 @@ export function leerDisciplinaActiva() {
 
 export function guardarDisciplinaActiva(codigo) {
   if (typeof window === 'undefined') return
-  localStorage.setItem(DISCIPLINA_KEY, disciplinaPorCodigo(codigo).codigo)
-  window.dispatchEvent(new Event('acctkd-disciplina'))
+  const c = disciplinaPorCodigo(codigo).codigo
+  localStorage.setItem(DISCIPLINA_KEY, c)
+  window.dispatchEvent(new CustomEvent('acctkd-disciplina', { detail: { codigo: c } }))
 }
 
 export function hrefDisciplina(href, codigo) {
