@@ -8,7 +8,7 @@ import {
   ClipboardCheck,
   GraduationCap,
   CreditCard,
-  Building2,
+  Clock,
   User,
   BarChart3,
   Trophy,
@@ -25,9 +25,12 @@ import {
 import ModuleIcon from '@/components/ui/ModuleIcon'
 import SupabaseConfigBanner from './SupabaseConfigBanner'
 import PreviewDeploymentRedirect from './PreviewDeploymentRedirect'
+import DisciplinaTabs from './DisciplinaTabs'
 import { logout, getCurrentUser, isAdminCampeonato, rolNombreFromUser } from '@/lib/services/auth.service'
 import { academiaMenuFiltrado } from '@/lib/academia/permisos'
 import { registerServiceWorker } from '@/lib/offline/queue'
+import { hrefDisciplina, inicioDisciplina } from '@/lib/academia/disciplina'
+import { useDisciplina } from '@/lib/academia/useDisciplina'
 
 const THEME_KEY = 'acctkd_academy_theme'
 const TUTORIAL_KEY = 'acctkd_academy_tutorial_done'
@@ -37,7 +40,7 @@ const MENU_FULL = [
   { href: '/admin/asistencia', label: 'Asistencia', icon: ClipboardCheck, bg: '#ccfbf1', fg: '#0d9488' },
   { href: '/admin/alumnos', label: 'Alumnos', icon: GraduationCap, bg: '#dbeafe', fg: '#2563eb' },
   { href: '/admin/pagos', label: 'Pagos', icon: CreditCard, bg: '#cffafe', fg: '#0891b2' },
-  { href: '/admin/sedes', label: 'Escuelas y grupos', icon: Building2, bg: '#e0e7ff', fg: '#4f46e5' },
+  { href: '/admin/sedes', label: 'Horarios', icon: Clock, bg: '#e0e7ff', fg: '#4f46e5' },
   { href: '/admin/maestros', label: 'Instructores', icon: User, bg: '#fce7f3', fg: '#db2777' },
   { href: '/admin/grados', label: 'Grados', beltKnot: true, bg: '#f3e8ff', fg: '#9333ea' },
   { href: '/admin/reportes', label: 'Reportes', icon: BarChart3, bg: '#ffedd5', fg: '#ea580c' },
@@ -64,7 +67,11 @@ const TUTORIAL_STEPS = [
 ]
 
 function pathActive(pathname, href) {
-  return pathname === href || pathname.startsWith(`${href}/`)
+  const base = String(href).split('?')[0]
+  if (base === '/admin/dashboard' || base === '/admin/mma' || base === '/admin/ballet') {
+    return pathname === base
+  }
+  return pathname === base || pathname.startsWith(`${base}/`)
 }
 
 export default function AcademyAdminLayout({ children, title, subtitle, actions }) {
@@ -75,13 +82,23 @@ export default function AcademyAdminLayout({ children, title, subtitle, actions 
   const [theme, setTheme] = useState('light')
   const [tutorialStep, setTutorialStep] = useState(null)
   const [installEvent, setInstallEvent] = useState(null)
+  const disciplina = useDisciplina()
+  const esCampeonato = isAdminCampeonato(user)
 
   const menu = useMemo(() => {
     if (isAdminCampeonato(user)) return MENU_CAMPEONATO
     const rol = rolNombreFromUser(user) || user?.rol
-    const base = MENU_FULL.filter((item) => !item.soloAdmin || rol === 'admin' || rol === 'organizador')
+    const base = MENU_FULL
+      .filter((item) => !item.soloAdmin || rol === 'admin' || rol === 'organizador')
+      .filter((item) => item.href !== '/admin/grados' || disciplina.usaGrados)
+      .map((item) => {
+        if (item.href === '/admin/dashboard') {
+          return { ...item, href: inicioDisciplina(disciplina.codigo), label: disciplina.principal ? 'Dashboard' : 'Inicio' }
+        }
+        return { ...item, href: hrefDisciplina(item.href, disciplina.codigo) }
+      })
     return academiaMenuFiltrado(rol, base)
-  }, [user])
+  }, [user, disciplina])
 
   useEffect(() => {
     const raw = getCurrentUser()
@@ -121,11 +138,11 @@ export default function AcademyAdminLayout({ children, title, subtitle, actions 
       const tag = (e.target?.tagName || '').toLowerCase()
       if (tag === 'input' || tag === 'textarea' || e.target?.isContentEditable) return
       e.preventDefault()
-      router.push('/admin/alumnos?buscar=1')
+      router.push(hrefDisciplina('/admin/alumnos?buscar=1', disciplina.codigo))
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [router])
+  }, [router, disciplina.codigo])
 
   function toggleTheme() {
     const next = theme === 'dark' ? 'light' : 'dark'
@@ -166,7 +183,7 @@ export default function AcademyAdminLayout({ children, title, subtitle, actions 
           <Image src="/logo-transparent.png" alt="ACCTKD" width={38} height={38} />
           <div>
             <div className="academy-brand-name">ACCTKD Admin</div>
-            <div className="academy-brand-sub">Tu academia, bajo control</div>
+            <div className="academy-brand-sub">{disciplina.nombre} · El Recreo</div>
           </div>
         </div>
         <nav className="academy-nav">
@@ -203,7 +220,7 @@ export default function AcademyAdminLayout({ children, title, subtitle, actions 
           <button type="button" className="academy-icon-btn academy-menu-btn" onClick={() => setOpen(true)} aria-label="Abrir menú">
             <Menu size={18} />
           </button>
-          <div style={{ flex: 1, minWidth: 0 }}>
+          <div className="academy-navbar-copy">
             {title ? <h1>{title}</h1> : null}
             {subtitle ? <p>{subtitle}</p> : null}
           </div>
@@ -211,7 +228,7 @@ export default function AcademyAdminLayout({ children, title, subtitle, actions 
             type="button"
             className="academy-icon-btn"
             title="Buscar alumno (atajo /)"
-            onClick={() => router.push('/admin/alumnos?buscar=1')}
+            onClick={() => router.push(hrefDisciplina('/admin/alumnos?buscar=1', disciplina.codigo))}
           >
             <Search size={16} />
           </button>
@@ -232,19 +249,23 @@ export default function AcademyAdminLayout({ children, title, subtitle, actions 
         <main className="academy-content">
           <PreviewDeploymentRedirect />
           <SupabaseConfigBanner />
+          {!esCampeonato ? <DisciplinaTabs activa={disciplina.codigo} /> : null}
           {children}
         </main>
 
         <nav className="academy-tabbar">
           {TABS.map((tab) => {
             const Icon = tab.icon
-            const active = pathActive(pathname, tab.href)
+            const href = tab.href === '/admin/dashboard'
+              ? inicioDisciplina(disciplina.codigo)
+              : hrefDisciplina(tab.href, disciplina.codigo)
+            const active = pathActive(pathname, href)
             return (
               <button
                 key={tab.href}
                 type="button"
                 className={active ? 'active' : ''}
-                onClick={() => router.push(tab.href)}
+                onClick={() => router.push(href)}
               >
                 <Icon size={20} />
                 {tab.label}
@@ -286,7 +307,7 @@ export default function AcademyAdminLayout({ children, title, subtitle, actions 
                   style={{ flex: 1, height: 42 }}
                   onClick={() => {
                     cerrarTutorial()
-                    router.push(TUTORIAL_STEPS[2].href)
+                    router.push(hrefDisciplina(TUTORIAL_STEPS[2].href, disciplina.codigo))
                   }}
                 >
                   Empezar

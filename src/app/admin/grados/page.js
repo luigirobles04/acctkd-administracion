@@ -5,12 +5,16 @@ import AdminLayout from '@/components/layout/AdminLayout'
 import BeltIcon from '@/components/ui/BeltIcon'
 import { SkeletonList } from '@/components/ui/Skeleton'
 import { listarGrados, listarAlumnos } from '@/lib/services/alumno.service'
+import { useDisciplina } from '@/lib/academia/useDisciplina'
+import { useRouter } from 'next/navigation'
 
 export default function GradosPage() {
   const [grados, setGrados] = useState([])
   const [conteo, setConteo] = useState({})
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState(null)
+  const disciplina = useDisciplina()
+  const router = useRouter()
 
   useEffect(() => {
     async function load() {
@@ -38,8 +42,18 @@ export default function GradosPage() {
   }, [])
 
   return (
-    <AdminLayout title="Grados" subtitle="Catálogo de cinturones de la academia">
+    <AdminLayout title="Grados" subtitle="Cinturones de taekwondo">
       <div style={{ maxWidth: 880, margin: '0 auto' }}>
+        {!disciplina.usaGrados ? (
+          <div className="academy-card">
+            <p style={{ fontWeight: 700, marginBottom: 6 }}>Los grados son solo de taekwondo</p>
+            <p style={{ fontSize: 14, color: 'var(--academy-muted)', marginBottom: 12 }}>
+              MMA y ballet no usan cinturones. Cambia a la pestaña Taekwondo para ver este catálogo.
+            </p>
+            <button type="button" className="ios-btn ios-btn-primary" onClick={() => router.push('/admin/dashboard')}>Ir a Taekwondo</button>
+          </div>
+        ) : (
+        <>
         {error && (
           <div role="alert" style={{ marginBottom: 14, padding: 12, borderRadius: 12, background: 'rgba(229,57,53,0.1)', color: '#B71C1C' }}>
             {error}
@@ -64,6 +78,8 @@ export default function GradosPage() {
               </div>
             ))}
           </div>
+        )}
+        </>
         )}
       </div>
     </AdminLayout>

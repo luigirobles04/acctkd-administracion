@@ -10,8 +10,11 @@ import {
 } from '@/lib/services/alumno.service'
 import { obtenerMapaAlertasMensualidadPorAlumno } from '@/lib/services/pagoAlerts.service'
 import { edadDesde, formatMoney, formatTelefono } from '@/lib/utils/format'
-import { montoPensionAlumno, tienePensionEspecial } from '@/lib/academia/pension'
+import { montoPensionAlumno, tienePensionEspecial, talleresActivos } from '@/lib/academia/pension'
+import { listarProgramas } from '@/lib/services/programa.service'
 import AlumnoAvatar from '@/components/alumnos/AlumnoAvatar'
+import { useDisciplina } from '@/lib/academia/useDisciplina'
+import { alumnoEnDisciplina, hrefDisciplina, matriculaDeDisciplina, montoDisciplina } from '@/lib/academia/disciplina'
 
 const ESTADOS = [
   { id: null,         label: 'Todos',      color: 'var(--label)' },
@@ -67,17 +70,21 @@ export default function AlumnosPage() {
   const [showForm, setShowForm] = useState(false)
   const [loadError, setLoadError] = useState(null)
   const [mensualidadesPorAlumno, setMensualidadesPorAlumno] = useState({})
+  const [programas, setProgramas] = useState([])
+  const disciplina = useDisciplina()
 
   async function cargar() {
     setLoading(true)
     setLoadError(null)
     try {
-      const [al, pl, tu, gr, mapaM] = await Promise.all([
+      const [al, pl, tu, gr, mapaM, progs] = await Promise.all([
         listarAlumnos({ estado: filtroEstado }),
         listarPlanes(), listarTurnos(), listarGrados(),
         obtenerMapaAlertasMensualidadPorAlumno().catch(() => ({})),
+        listarProgramas().catch(() => []),
       ])
       setAlumnos(al); setPlanes(pl); setTurnos(tu); setGrados(gr)
+      setProgramas(progs || [])
       setMensualidadesPorAlumno(typeof mapaM === 'object' && mapaM ? mapaM : {})
     } catch (err) {
       console.error('Error cargando alumnos:', err)
@@ -91,23 +98,29 @@ export default function AlumnosPage() {
     if (typeof window === 'undefined') return
     const params = new URLSearchParams(window.location.search)
     if (params.get('buscar') === '1') searchRef.current?.focus()
+    if (params.get('nuevo') === '1') setShowForm(true)
   }, [])
+
+  const deDisciplina = useMemo(
+    () => alumnos.filter((a) => alumnoEnDisciplina(a, disciplina.codigo) || (disciplina.principal && talleresActivos(a).length === 0)),
+    [alumnos, disciplina],
+  )
 
   const filtrados = useMemo(() => {
     const t = search.toLowerCase().trim()
-    if (!t) return alumnos
-    return alumnos.filter(a =>
-      [a.nombres, a.apellidos, a.dni, a.codigo_alumno, a.telefono].filter(Boolean).join(' ')
-        .toLowerCase().includes(t),
-    )
-  }, [alumnos, search])
+    return deDisciplina.filter(a => {
+      if (!t) return true
+      return [a.nombres, a.apellidos, a.dni, a.codigo_alumno, a.telefono].filter(Boolean).join(' ')
+        .toLowerCase().includes(t)
+    })
+  }, [deDisciplina, search])
 
-  const contadores = contarAlumnosPorEstado(alumnos)
+  const contadores = contarAlumnosPorEstado(deDisciplina)
 
   return (
     <AdminLayout
-      title="Alumnos"
-      subtitle={`${contadores.total || 0} registrados · ${contadores.activo || 0} activos`}
+      title={`Alumnos · ${disciplina.nombre}`}
+      subtitle={`${contadores.total || 0} en ${disciplina.nombre} · ${contadores.activo || 0} activos · Sede El Recreo`}
       actions={
         <button className="ios-btn ios-btn-primary" style={{ height: 38, padding: '0 16px', fontSize: 14 }}
           onClick={() => setShowForm(true)}>
@@ -152,7 +165,6 @@ export default function AlumnosPage() {
           />
         </div>
 
-        {/* Filtros chips */}
         <div style={{ display: 'flex', gap: 8, overflowX: 'auto', marginBottom: 16, paddingBottom: 4 }}>
           {ESTADOS.map(e => (
             <button key={String(e.id)}
@@ -171,7 +183,7 @@ export default function AlumnosPage() {
             <div className="ios-empty">
               <span className="material-symbols-rounded ios-empty-icon">school</span>
               <p style={{ fontSize: 15, color: 'var(--label2)', fontWeight: 500 }}>
-                {search ? 'No se encontraron alumnos' : 'Aún no has registrado alumnos'}
+                {search ? 'No se encontraron alumnos' : `Aún no hay alumnos en ${disciplina.nombre}`}
               </p>
               {!search && (
                 <button className="ios-btn ios-btn-primary" style={{ marginTop: 14, height: 42 }}
@@ -186,7 +198,7 @@ export default function AlumnosPage() {
               {filtrados.map(a => (
                 <div key={a.id_alumno}
                   className="ios-data-row"
-                  onClick={() => router.push(`/admin/alumnos/${a.id_alumno}`)}>
+                  onClick={() => router.push(hrefDisciplina(`/admin/alumnos/${a.id_alumno}`, disciplina.codigo))}>
                   <AlumnoAvatar alumno={a} />
                   <div style={{ minWidth: 0 }}>
                     <div className="ios-hstack" style={{ gap: 8, marginBottom: 2 }}>
@@ -206,11 +218,13 @@ export default function AlumnosPage() {
                     <div className="ios-hstack" style={{ gap: 6, marginTop: 4, flexWrap: 'wrap' }}>
                       <MensualidadBadges estado={a.estado} alert={mensualidadesPorAlumno[a.id_alumno]} />
                     </div>
+                    {disciplina.usaGrados ? (
                     <div className="ios-hstack" style={{ gap: 8, marginTop: 4, flexWrap: 'wrap' }}>
                       <CinturonBadge grado={a.grado} compact />
                     </div>
+                    ) : null}
                     <p className="truncate-1" style={{ fontSize: 12, color: 'var(--label3)', marginTop: 4 }}>
-                      {a.plan?.nombre || 'Sin plan'} · {formatMoney(montoPensionAlumno(a))}{tienePensionEspecial(a) ? ' especial' : ''} · {a.turno?.nombre || 'Sin turno'}
+                      {disciplina.nombre} · {matriculaDeDisciplina(a, disciplina.codigo)?.plan?.nombre || a.plan?.nombre || 'Sin plan'} · {formatMoney(montoDisciplina(a, disciplina.codigo) || (disciplina.principal ? montoPensionAlumno(a) : 0))}{disciplina.principal && tienePensionEspecial(a) ? ' especial' : ''} · {matriculaDeDisciplina(a, disciplina.codigo)?.turno?.nombre || a.turno?.nombre || 'Sin horario'}
                       {a.fecha_nacimiento ? ` · ${edadDesde(a.fecha_nacimiento)} años` : ''}
                     </p>
                     <p className="truncate-1 sm:hidden" style={{ fontSize: 11, color: 'var(--label3)', marginTop: 2 }}>
@@ -234,6 +248,7 @@ export default function AlumnosPage() {
           planes={planes}
           turnos={turnos}
           grados={grados}
+          programas={programas}
           onClose={() => setShowForm(false)}
           onSaved={() => { setShowForm(false); cargar() }}
         />

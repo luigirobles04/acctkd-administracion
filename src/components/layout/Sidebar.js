@@ -16,7 +16,7 @@ const MENU_FULL = [
     items: [
       { href: '/admin/alumnos',     icon: 'school',       label: 'Alumnos'      },
       { href: '/admin/maestros',    icon: 'person_pin',   label: 'Maestros'     },
-      { href: '/admin/sedes',       icon: 'location_on',  label: 'Sedes'        },
+      { href: '/admin/sedes',       icon: 'schedule',     label: 'Horarios'     },
     ],
   },
   {

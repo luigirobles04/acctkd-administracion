@@ -9,10 +9,11 @@ const SELECT_COMPLETO = `
   *,
   sede:id_sede(id_sede, nombre),
   apoderado:id_apoderado(id_apoderado, nombres, apellidos, telefono, correo, relacion, dni),
-  plan:id_plan(id_plan, codigo, nombre, dias_semana, monto),
-  turno:id_turno(id_turno, nombre, hora_inicio, hora_fin, dias_semana),
+  plan:id_plan(id_plan, codigo, nombre, dias_semana, monto, id_programa),
+  turno:id_turno(id_turno, nombre, hora_inicio, hora_fin, dias_semana, id_programa),
   grado:id_grado_actual(id_grado, nombre, color_cinturon, nivel),
-  clase_prueba:id_clase_prueba(id_clase, fecha, turno:id_turno(nombre, hora_inicio))
+  clase_prueba:id_clase_prueba(id_clase, fecha, turno:id_turno(nombre, hora_inicio)),
+  matriculas:matricula(id_matricula, id_programa, id_turno, id_plan, monto_mensualidad, activo, estado, programa:id_programa(id_programa, codigo, nombre, usa_grados, color), turno:id_turno(id_turno, nombre, hora_inicio, hora_fin, dias_array), plan:id_plan(id_plan, nombre, monto))
 `
 
 export async function listarAlumnos({ busqueda = '', estado = null, idPlan = null, idTurno = null, idGrado = null } = {}) {
@@ -104,6 +105,32 @@ export async function crearAlumno({ alumno, apoderado }) {
   }
   const { data, error } = await sb().from('alumno').insert(insert).select().single()
   if (error) throw error
+
+  if (data.id_turno || data.id_plan) {
+    try {
+      const { inscribirEnPrograma, listarProgramas } = await import('@/lib/services/programa.service')
+      const programas = await listarProgramas()
+      const turno = data.id_turno
+        ? (await sb().from('turno').select('id_programa').eq('id_turno', data.id_turno).maybeSingle()).data
+        : null
+      const plan = data.id_plan
+        ? (await sb().from('plan_mensualidad').select('id_programa').eq('id_plan', data.id_plan).maybeSingle()).data
+        : null
+      const idPrograma = turno?.id_programa || plan?.id_programa || programas.find((p) => p.codigo === 'taekwondo')?.id_programa
+      if (idPrograma) {
+        await inscribirEnPrograma({
+          idAlumno: data.id_alumno,
+          idPrograma,
+          idTurno: data.id_turno,
+          idPlan: data.id_plan,
+          monto: data.monto_mensualidad,
+          estado: data.estado,
+        })
+      }
+    } catch (errMat) {
+      console.warn('No se pudo crear la matrícula del taller:', errMat?.message || errMat)
+    }
+  }
 
   if (data.estado === 'prueba') return data
 
@@ -240,7 +267,7 @@ export async function actualizarClaseDePrueba(idAlumno, idClase) {
 export async function listarPlanes() {
   const { data, error } = await sb()
     .from('plan_mensualidad')
-    .select('*')
+    .select('*, programa:id_programa(id_programa, codigo, nombre)')
     .eq('activo', true)
     .order('orden', { ascending: true })
   if (error) throw error
@@ -296,8 +323,17 @@ export async function guardarPensionAlumno(idAlumno, monto) {
     throw err
   }
   const alumno = await obtenerAlumno(idAlumno)
-  await actualizarMensualidadesPendientes([Number(idAlumno)], montoPensionAlumno(alumno))
-  return alumno
+  const tkd = (alumno.matriculas || []).find((m) => m.activo !== false && m.programa?.codigo === 'taekwondo')
+  if (tkd?.id_matricula) {
+    await sb().from('matricula').update({ monto_mensualidad: valor }).eq('id_matricula', tkd.id_matricula)
+  }
+  const actualizado = await obtenerAlumno(idAlumno)
+  await actualizarMensualidadesPendientes([Number(idAlumno)], montoPensionAlumno(actualizado))
+  return actualizado
+}
+
+export async function actualizarMensualidadesPendientesAlumno(idAlumno, monto) {
+  return actualizarMensualidadesPendientes([Number(idAlumno)], monto)
 }
 
 export async function actualizarMontoPlan(idPlan, monto) {

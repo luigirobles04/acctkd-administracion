@@ -14,6 +14,8 @@ import {
 } from '@/lib/services/pagoAlerts.service'
 import { listarAlumnos } from '@/lib/services/alumno.service'
 import AlumnoAvatar from '@/components/alumnos/AlumnoAvatar'
+import { alumnoEnDisciplina } from '@/lib/academia/disciplina'
+import { talleresActivos } from '@/lib/academia/pension'
 import {
   GraduationCap,
   CreditCard,
@@ -149,7 +151,9 @@ export default function DashboardPage() {
         campeonatosActivos: caAct ?? 0,
       })
       setAlertasCobro((proximasAlertas || []).slice(0, 5))
-      setAlumnosPreview((alumnosActivos || []).slice(0, 6))
+      const alumnosTkd = (alumnosActivos || []).filter((a) => alumnoEnDisciplina(a, 'taekwondo') || talleresActivos(a).length === 0)
+      setStats((prev) => ({ ...prev, alumnos: alumnosTkd.length }))
+      setAlumnosPreview(alumnosTkd.slice(0, 6))
       setLoading(false)
 
       const porEstado = {}
@@ -335,12 +339,12 @@ export default function DashboardPage() {
   ]
 
   return (
-    <AdminLayout title="Dashboard" subtitle={dateCap}>
+    <AdminLayout title="Taekwondo" subtitle={`Disciplina principal · Sede El Recreo · ${dateCap}`}>
       <div style={{ maxWidth: 1120, margin: '0 auto' }}>
         <div style={{ marginBottom: 18 }}>
           <p style={{ fontSize: 24, fontWeight: 800, letterSpacing: -0.5, margin: 0 }}>{saludoAhora()}</p>
           <p style={{ fontSize: 13, color: 'var(--academy-muted, var(--label3))', marginTop: 4 }}>
-            ACCTKD · Christopher Cabrera TKD · {dateCap}
+            Taekwondo · ACCTKD · Sede El Recreo · {dateCap}
           </p>
         </div>
 

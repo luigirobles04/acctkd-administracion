@@ -9,18 +9,27 @@ const POR_ROL = {
     '/admin/dashboard',
     '/admin/pagos',
     '/admin/alumnos',
+    '/admin/talleres',
+    '/admin/mma',
+    '/admin/ballet',
     '/admin/reportes',
   ]),
   maestro: new Set([
     '/admin/dashboard',
     '/admin/asistencia',
     '/admin/alumnos',
+    '/admin/talleres',
+    '/admin/mma',
+    '/admin/ballet',
     '/admin/grados',
   ]),
   maestro_academia: new Set([
     '/admin/dashboard',
     '/admin/asistencia',
     '/admin/alumnos',
+    '/admin/talleres',
+    '/admin/mma',
+    '/admin/ballet',
     '/admin/grados',
   ]),
 }
@@ -37,7 +46,7 @@ export function academiaRutaPermitida(rol, pathname) {
   const allow = POR_ROL[rol]
   if (!allow) return false
   if (allow === TODAS) return true
-  const base = pathname.replace(/\/$/, '') || '/'
+  const base = String(pathname).split('?')[0].replace(/\/$/, '') || '/'
   for (const prefix of allow) {
     if (base === prefix || base.startsWith(`${prefix}/`)) return true
   }

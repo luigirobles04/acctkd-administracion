@@ -20,6 +20,7 @@ import { formatFechaLarga, formatFecha, hoyISO, DIAS_SEMANA } from '@/lib/utils/
 import BeltIcon from '@/components/ui/BeltIcon'
 import { etiquetaCinturon } from '@/lib/academia/cinturon'
 import AlumnoAvatar from '@/components/alumnos/AlumnoAvatar'
+import { useDisciplina } from '@/lib/academia/useDisciplina'
 
 const MODOS_VISTA = [
   { id: 'dia', label: 'Día' },
@@ -74,6 +75,12 @@ export default function AsistenciaPage() {
   const [fechaHastaRango, setFechaHastaRango] = useState(() => hoyISO())
   const [modoVista, setModoVista] = useState('dia')
   const [valorTurno, setValorTurno] = useState(VAL_TURNOS_TODOS)
+  const disciplina = useDisciplina()
+  const filtroPrograma = disciplina.codigo
+  const turnosDisciplina = useMemo(
+    () => turnos.filter((t) => t.programa?.codigo === filtroPrograma),
+    [turnos, filtroPrograma],
+  )
 
   /** @type {[{ turno:any, clase:any, filas:any[] }] | null} */
   const [bloquesDia, setBloquesDia] = useState(null)
@@ -131,7 +138,7 @@ export default function AsistenciaPage() {
   useEffect(() => {
     cargar()
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [turnos.length, fecha, fechaDesdeRango, fechaHastaRango, modoVista, valorTurno])
+  }, [turnos.length, fecha, fechaDesdeRango, fechaHastaRango, modoVista, valorTurno, filtroPrograma])
 
   useEffect(() => {
     function alVolver() {
@@ -144,7 +151,7 @@ export default function AsistenciaPage() {
       document.removeEventListener('visibilitychange', alVolver)
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [turnos.length, fecha, fechaDesdeRango, fechaHastaRango, modoVista, valorTurno])
+  }, [turnos.length, fecha, fechaDesdeRango, fechaHastaRango, modoVista, valorTurno, filtroPrograma])
 
   async function cargar({ silencioso = false } = {}) {
     if (!turnos.length) {
@@ -166,7 +173,7 @@ export default function AsistenciaPage() {
       if (modoVista === 'dia') {
         if (idsTurnos.esTodos) {
           const bloques = await listarAsistenciaDiaTodosLosTurnos(fecha)
-          setBloquesDia(bloques)
+          setBloquesDia(bloques.filter((b) => b.turno?.programa?.codigo === filtroPrograma))
         } else {
           const sel = turnos.find((x) => x.id_turno === idsTurnos.idTurno)
           if (!sel || !turnoTieneSesionEsteDia(fecha, sel.dias_array)) {
@@ -181,7 +188,7 @@ export default function AsistenciaPage() {
       } else {
         if (idsTurnos.esTodos) {
           const mats = await listarAsistenciaRangoTodosLosTurnos({ fechaDesde: desde, fechaHasta: hasta })
-          setMatricesTodos(mats)
+          setMatricesTodos(mats.filter((b) => b.turno?.programa?.codigo === filtroPrograma))
         } else if (idsTurnos.idTurno) {
           const m = await listarAsistenciaRangoTurno({ idTurno: idsTurnos.idTurno, fechaDesde: desde, fechaHasta: hasta })
           setMatrizSingle(m)
@@ -351,7 +358,7 @@ export default function AsistenciaPage() {
       : true
 
   return (
-    <AdminLayout title="Asistencia" subtitle={`${textoPeriodoLinea.charAt(0).toUpperCase() + textoPeriodoLinea.slice(1)} · toca el círculo para marcar quién vino`}>
+    <AdminLayout title={`Asistencia · ${disciplina.nombre}`} subtitle={`${textoPeriodoLinea.charAt(0).toUpperCase() + textoPeriodoLinea.slice(1)} · solo horarios de ${disciplina.nombre}`}>
       <div style={{ maxWidth: 1180, margin: '0 auto' }}>
         {(initError || toast) && (
           <div
@@ -437,8 +444,8 @@ export default function AsistenciaPage() {
                 minWidth: 0,
               }}
             >
-              <option value={VAL_TURNOS_TODOS}>Todos los horarios (dia / semana / mes / rango)</option>
-              {turnos.map((t) => (
+              <option value={VAL_TURNOS_TODOS}>Todos los horarios de {disciplina.nombre}</option>
+              {turnos.filter((t) => t.programa?.codigo === filtroPrograma).map((t) => (
                 <option key={t.id_turno} value={String(t.id_turno)}>
                   {t.nombre} · {horario(t)} · {diasDeTurno(t)}
                 </option>
@@ -525,10 +532,10 @@ export default function AsistenciaPage() {
               />
               Cargando…
             </div>
-          ) : !turnos.length ? (
+          ) : !turnosDisciplina.length ? (
             <div className="ios-empty">
               <span className="material-symbols-rounded ios-empty-icon">event_busy</span>
-              <p>No hay turnos registrados</p>
+              <p>No hay horarios de {disciplina.nombre}. Créalos en Horarios de esta disciplina.</p>
             </div>
           ) : modoVista === 'dia' && idsTurnos.esTodos ? (
             !bloquesDia?.length ? (
@@ -543,6 +550,7 @@ export default function AsistenciaPage() {
               bloquesDia.map((bl) => (
                 <BloqueDiaTurno
                   key={`${bl.turno?.id_turno}-${bl.clase?.id_clase}-${fecha}`}
+                  mostrarCinta={disciplina.usaGrados}
                   bloque={bl}
                   savingKey={savingKey}
                   onEstado={(idAlum, est) => cambiarEstado(idAlum, est, bl.clase?.id_clase)}
@@ -584,6 +592,7 @@ export default function AsistenciaPage() {
               />
               {filasSingle.map((f) => (
                 <FilaAsistencia
+                  mostrarCinta={disciplina.usaGrados}
                   key={f.alumno.id_alumno}
                   fila={f}
                   saving={savingKey === `${claseSingle?.id_clase}-${f.alumno.id_alumno}`}
@@ -636,7 +645,7 @@ function Stat({ label, valor, color }) {
   )
 }
 
-function BloqueDiaTurno({ bloque, savingKey, onEstado, onTodosPresentes, onAgregar }) {
+function BloqueDiaTurno({ bloque, savingKey, onEstado, onTodosPresentes, onAgregar, mostrarCinta = true }) {
   const t = bloque.turno
   const filas = bloque.filas || []
 
@@ -689,6 +698,7 @@ function BloqueDiaTurno({ bloque, savingKey, onEstado, onTodosPresentes, onAgreg
       ) : (
         filas.map((f) => (
           <FilaAsistencia
+            mostrarCinta={mostrarCinta}
             key={f.alumno.id_alumno}
             fila={f}
             saving={savingKey === `${bloque.clase?.id_clase}-${f.alumno.id_alumno}`}
@@ -799,9 +809,9 @@ function TablaMatrizTurno({ bloc }) {
   )
 }
 
-function FilaAsistencia({ fila, saving, onEstado }) {
+function FilaAsistencia({ fila, saving, onEstado, mostrarCinta = true }) {
   const a = fila.alumno
-  const grado = a.grado
+  const grado = mostrarCinta ? a.grado : null
   const vino = fila.estado === ESTADOS.PRESENTE || fila.estado === ESTADOS.RECUPERACION
   const nombre = `${a.nombres || ''} ${a.apellidos || ''}`.trim()
   return (
@@ -812,14 +822,16 @@ function FilaAsistencia({ fila, saving, onEstado }) {
           {nombre}
         </p>
         <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginTop: 4, flexWrap: 'wrap' }}>
-          {grado ? (
+          {mostrarCinta ? (
+            grado ? (
             <span className="academy-belt-inline">
               <BeltIcon grado={grado} size={36} title={etiquetaCinturon(grado)} />
               <span>{etiquetaCinturon(grado)}</span>
             </span>
           ) : (
             <span style={{ fontSize: 11, color: 'var(--label3)' }}>Sin cinta</span>
-          )}
+          )
+          ) : null}
           {fila.visita || fila.estado === ESTADOS.RECUPERACION ? (
             <span style={{ fontSize: 11, fontWeight: 700, color: '#1d4ed8' }}>Recuperación</span>
           ) : null}

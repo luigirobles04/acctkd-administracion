@@ -6,7 +6,11 @@ import AlumnoFormSheet from '@/components/alumnos/AlumnoFormSheet'
 import {
   obtenerAlumno, listarPlanes, listarTurnos, listarGrados,
   cambiarEstadoAlumno, listarSesionesParaClasePrueba, actualizarClaseDePrueba,
+  actualizarAlumno,
 } from '@/lib/services/alumno.service'
+import { etiquetaDias, rangoHorario } from '@/lib/academia/horario'
+import { talleresActivos } from '@/lib/academia/pension'
+import { inscribirEnPrograma, listarProgramas, retirarDePrograma } from '@/lib/services/programa.service'
 import { supabase } from '@/lib/supabase'
 import { resumenAsistenciaAlumno, ESTADOS } from '@/lib/services/asistencia.service'
 import {
@@ -21,6 +25,7 @@ import { SkeletonList } from '@/components/ui/Skeleton'
 import AlumnoFotoEditor from '@/components/alumnos/AlumnoFotoEditor'
 import PensionAlumnoEditor from '@/components/alumnos/PensionAlumnoEditor'
 import { montoPensionAlumno } from '@/lib/academia/pension'
+import { alumnoEnDisciplina } from '@/lib/academia/disciplina'
 
 export default function AlumnoDetallePage() {
   const { id } = useParams()
@@ -36,15 +41,21 @@ export default function AlumnoDetallePage() {
   const [extrasError, setExtrasError] = useState(null)
   const [sessPrueba, setSessPrueba] = useState([])
   const [busyClasePrueba, setBusyClasePrueba] = useState(false)
+  const [busyHorario, setBusyHorario] = useState(false)
+  const [programas, setProgramas] = useState([])
+  const [tallerNuevo, setTallerNuevo] = useState('')
+  const [turnoNuevo, setTurnoNuevo] = useState('')
+  const [montoNuevo, setMontoNuevo] = useState('')
 
   async function cargar() {
     setLoading(true)
     setExtrasError(null)
     try {
-      const [a, pl, tu, gr] = await Promise.all([
-        obtenerAlumno(id), listarPlanes(), listarTurnos(), listarGrados(),
+      const [a, pl, tu, gr, progs] = await Promise.all([
+        obtenerAlumno(id), listarPlanes(), listarTurnos(), listarGrados(), listarProgramas().catch(() => []),
       ])
       setAlumno(a)
+      setProgramas(progs || [])
       setCatalogos({ planes: pl, turnos: tu, grados: gr })
       await Promise.all([cargarHistorial(), cargarPagos(), cargarAsistencia()])
     } catch (err) { console.error(err) }
@@ -192,7 +203,7 @@ export default function AlumnoDetallePage() {
     { id: 'medico',     l: 'Médico',       i: 'medical_information' },
     { id: 'asistencia', l: `Asistencia (${pctAsist}%)`, i: 'fact_check' },
     { id: 'pagos',      l: `Pagos (${pagos.length})`, i: 'payments' },
-    { id: 'grados',     l: `Grados (${historial.length})`, i: 'workspace_premium' },
+    ...(alumno && alumnoEnDisciplina(alumno, 'taekwondo') ? [{ id: 'grados', l: `Grados (${historial.length})`, i: 'workspace_premium' }] : []),
     { id: 'estado',     l: 'Acciones',     i: 'tune' },
   ]
 
@@ -243,7 +254,7 @@ export default function AlumnoDetallePage() {
               </h2>
               <div className="ios-hstack" style={{ gap: 10, marginTop: 8, flexWrap: 'wrap' }}>
                 <EstadoBadge estado={alumno.estado} />
-                {alumno.grado && <CinturonBadge grado={alumno.grado} />}
+                {alumnoEnDisciplina(alumno, 'taekwondo') && alumno.grado && <CinturonBadge grado={alumno.grado} />}
                 {edad !== null && <span className="ios-caption">{edad} años</span>}
                 {alumno.dni && <span className="ios-caption">DNI · {alumno.dni}</span>}
               </div>
@@ -317,6 +328,7 @@ export default function AlumnoDetallePage() {
 
           <div className="alumno-ficha-content" style={{ minWidth: 0 }}>
         {tab === 'info' && (
+          <>
           <Section titulo="Datos personales">
             <Row label="Nombres"    valor={alumno.nombres} />
             <Row label="Apellidos"  valor={alumno.apellidos} />
@@ -328,6 +340,105 @@ export default function AlumnoDetallePage() {
             <Row label="Dirección"  valor={alumno.direccion} />
             <Row label="Sede"       valor={alumno.sede?.nombre} />
           </Section>
+          <Section titulo="Horario">
+            <div style={{ padding: '12px 14px 14px' }}>
+              <p style={{ fontSize: 12, color: 'var(--label3)', marginBottom: 8 }}>
+                El cambio se ve al instante en asistencia y en esta ficha.
+              </p>
+              <select
+                value={alumno.id_turno || ''}
+                disabled={busyHorario}
+                onChange={async (e) => {
+                  const idTurno = e.target.value ? Number(e.target.value) : null
+                  setBusyHorario(true)
+                  try {
+                    if (idTurno) {
+                      const turno = catalogos.turnos.find((t) => t.id_turno === idTurno)
+                      await inscribirEnPrograma({
+                        idAlumno: alumno.id_alumno,
+                        idPrograma: turno?.id_programa,
+                        idTurno,
+                        idPlan: alumno.id_plan,
+                      })
+                    } else {
+                      await actualizarAlumno(alumno.id_alumno, { id_turno: null })
+                    }
+                    await cargar()
+                  } catch (err) {
+                    console.error(err)
+                    setExtrasError(err.message || 'No se pudo cambiar el horario.')
+                  } finally {
+                    setBusyHorario(false)
+                  }
+                }}
+                style={{ width: '100%', height: 42, borderRadius: 10, border: '1px solid var(--separator)', padding: '0 10px' }}
+              >
+                <option value="">Sin horario</option>
+                {catalogos.turnos.filter((t) => !t.id_programa || t.id_programa === (alumno.turno?.id_programa || programas.find((p) => p.codigo === 'taekwondo')?.id_programa)).map((t) => (
+                  <option key={t.id_turno} value={t.id_turno}>
+                    {t.nombre} · {etiquetaDias(t.dias_array)} · {rangoHorario(t.hora_inicio, t.hora_fin)}
+                  </option>
+                ))}
+              </select>
+            </div>
+          </Section>
+          <Section titulo="Disciplinas">
+            <div style={{ padding: '12px 14px 14px' }}>
+              {talleresActivos(alumno).length === 0 ? (
+                <p style={{ fontSize: 13, color: 'var(--label3)', marginBottom: 10 }}>Este alumno todavía no está en una disciplina.</p>
+              ) : talleresActivos(alumno).map((m) => (
+                <div key={m.id_matricula} style={{ display: 'flex', justifyContent: 'space-between', gap: 8, alignItems: 'center', padding: '8px 0', borderBottom: '1px solid var(--separator)' }}>
+                  <div>
+                    <strong>{m.programa?.nombre || 'Taller'}</strong>
+                    <p style={{ fontSize: 12, color: 'var(--label3)' }}>{m.turno?.nombre || 'Sin horario'} · S/ {Number(m.monto_mensualidad || m.plan?.monto || 0).toFixed(0)}</p>
+                  </div>
+                  <button type="button" className="ios-btn ios-btn-ghost" style={{ height: 32 }} onClick={async () => {
+                    const ok = window.confirm(`¿Sacar a este alumno de ${m.programa?.nombre}?`)
+                    if (!ok) return
+                    try {
+                      await retirarDePrograma(alumno.id_alumno, m.id_programa)
+                      await cargar()
+                    } catch (err) {
+                      setExtrasError(err.message || 'No se pudo sacar del taller.')
+                    }
+                  }}>Sacar</button>
+                </div>
+              ))}
+              <p style={{ fontSize: 12, color: 'var(--label3)', margin: '12px 0 8px' }}>Inscribir en MMA o ballet con la misma ficha, sin mezclar horarios.</p>
+              <select value={tallerNuevo} onChange={(e) => { setTallerNuevo(e.target.value); setTurnoNuevo('') }} style={{ width: '100%', height: 40, marginBottom: 8, borderRadius: 10, border: '1px solid var(--separator)', padding: '0 10px' }}>
+                <option value="">Elegir disciplina</option>
+                {programas.filter((p) => !talleresActivos(alumno).some((m) => m.id_programa === p.id_programa)).map((p) => (
+                  <option key={p.id_programa} value={p.id_programa}>{p.nombre}</option>
+                ))}
+              </select>
+              <select value={turnoNuevo} onChange={(e) => setTurnoNuevo(e.target.value)} style={{ width: '100%', height: 40, marginBottom: 8, borderRadius: 10, border: '1px solid var(--separator)', padding: '0 10px' }}>
+                <option value="">Horario del taller</option>
+                {catalogos.turnos.filter((t) => String(t.id_programa) === String(tallerNuevo)).map((t) => (
+                  <option key={t.id_turno} value={t.id_turno}>{t.nombre}</option>
+                ))}
+              </select>
+              <input type="number" min="0" step="0.01" value={montoNuevo} onChange={(e) => setMontoNuevo(e.target.value)} placeholder="Pensión del taller" style={{ width: '100%', height: 40, marginBottom: 8, borderRadius: 10, border: '1px solid var(--separator)', padding: '0 10px' }} />
+              <button type="button" className="ios-btn ios-btn-primary" style={{ height: 40, width: '100%' }} disabled={!tallerNuevo} onClick={async () => {
+                try {
+                  const plan = catalogos.planes.find((p) => String(p.id_programa) === String(tallerNuevo))
+                  await inscribirEnPrograma({
+                    idAlumno: alumno.id_alumno,
+                    idPrograma: Number(tallerNuevo),
+                    idTurno: turnoNuevo ? Number(turnoNuevo) : null,
+                    idPlan: plan?.id_plan || null,
+                    monto: montoNuevo === '' ? plan?.monto : Number(montoNuevo),
+                  })
+                  setTallerNuevo('')
+                  setTurnoNuevo('')
+                  setMontoNuevo('')
+                  await cargar()
+                } catch (err) {
+                  setExtrasError(err.message || 'No se pudo inscribir en el taller.')
+                }
+              }}>Inscribir en el taller</button>
+            </div>
+          </Section>
+          </>
         )}
 
         {tab === 'apoderado' && (
@@ -604,6 +715,7 @@ export default function AlumnoDetallePage() {
           planes={catalogos.planes}
           turnos={catalogos.turnos}
           grados={catalogos.grados}
+          programas={programas}
           onClose={() => setShowEdit(false)}
           onSaved={() => { setShowEdit(false); cargar() }}
         />

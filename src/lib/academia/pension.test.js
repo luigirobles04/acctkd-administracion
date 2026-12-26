@@ -12,4 +12,15 @@ describe('pension helpers', () => {
     expect(montoPensionAlumno(alumno)).toBe(80)
     expect(tienePensionEspecial(alumno)).toBe(true)
   })
+
+  it('suma las pensiones de cada taller activo', () => {
+    const alumno = {
+      matriculas: [
+        { activo: true, monto_mensualidad: 130 },
+        { activo: true, monto_mensualidad: 90 },
+        { activo: false, monto_mensualidad: 50 },
+      ],
+    }
+    expect(montoPensionAlumno(alumno)).toBe(220)
+  })
 })

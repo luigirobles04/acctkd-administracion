@@ -4,6 +4,9 @@ import { crearAlumno, actualizarAlumno, actualizarApoderado, guardarPensionAlumn
 import AlumnoFotoEditor from '@/components/alumnos/AlumnoFotoEditor'
 import CinturonPicker from '@/components/alumnos/CinturonPicker'
 import { subirFotoAlumno } from '@/lib/academia/foto-alumno-client'
+import { etiquetaDias, rangoHorario } from '@/lib/academia/horario'
+import { inscribirEnPrograma } from '@/lib/services/programa.service'
+import { leerDisciplinaActiva } from '@/lib/academia/disciplina'
 
 const TABS = [
   { id: 'alumno',    label: 'Alumno',    icon: 'person' },
@@ -18,7 +21,7 @@ const RELACION = ['Padre','Madre','Abuelo/a','Tío/a','Hermano/a','Tutor legal',
 
 export default function AlumnoFormSheet({
   alumnoExistente = null,
-  planes = [], turnos = [], grados = [],
+  planes = [], turnos = [], grados = [], programas = [],
   onClose,
   onSaved,
 }) {
@@ -43,6 +46,7 @@ export default function AlumnoFormSheet({
     estado: alumnoExistente?.estado || 'activo',
     fecha_ingreso: alumnoExistente?.fecha_ingreso || new Date().toISOString().slice(0, 10),
     // Académico
+    id_programa: alumnoExistente?.turno?.id_programa || alumnoExistente?.plan?.id_programa || programas.find((p) => p.codigo === (typeof window !== 'undefined' ? leerDisciplinaActiva() : 'taekwondo'))?.id_programa || '',
     id_plan: alumnoExistente?.id_plan || '',
     monto_mensualidad: alumnoExistente?.monto_mensualidad ?? '',
     id_turno: alumnoExistente?.id_turno || '',
@@ -76,6 +80,13 @@ export default function AlumnoFormSheet({
       return { ...p, id_grado_actual: String(id) }
     })
   }, [editando, grados, form.estado])
+
+  useEffect(() => {
+    if (editando || form.id_programa || !programas.length) return
+    const codigo = leerDisciplinaActiva()
+    const prog = programas.find((p) => p.codigo === codigo) || programas.find((p) => p.codigo === 'taekwondo')
+    if (prog) setForm((p) => ({ ...p, id_programa: prog.id_programa }))
+  }, [editando, form.id_programa, programas])
 
   async function handleSubmit(e) {
     e?.preventDefault()
@@ -121,8 +132,22 @@ export default function AlumnoFormSheet({
         ? null
         : Number(form.monto_mensualidad)
 
+      const programaSel = programas.find((p) => String(p.id_programa) === String(form.id_programa))
+        || programas.find((p) => p.codigo === 'taekwondo')
+      if (programaSel && !programaSel.usa_grados) alumno.id_grado_actual = null
+
       if (editando) {
         await actualizarAlumno(alumnoExistente.id_alumno, alumno)
+        if (programaSel) {
+          await inscribirEnPrograma({
+            idAlumno: alumnoExistente.id_alumno,
+            idPrograma: programaSel.id_programa,
+            idTurno: alumno.id_turno,
+            idPlan: alumno.id_plan,
+            monto: pensionForm,
+            estado: alumno.estado,
+          })
+        }
         const pensionAnterior = alumnoExistente.monto_mensualidad == null || alumnoExistente.monto_mensualidad === ''
           ? null
           : Number(alumnoExistente.monto_mensualidad)
@@ -134,6 +159,16 @@ export default function AlumnoFormSheet({
         }
       } else {
         const creado = await crearAlumno({ alumno, apoderado })
+        if (programaSel && creado?.id_alumno) {
+          await inscribirEnPrograma({
+            idAlumno: creado.id_alumno,
+            idPrograma: programaSel.id_programa,
+            idTurno: alumno.id_turno,
+            idPlan: alumno.id_plan,
+            monto: pensionForm,
+            estado: alumno.estado,
+          })
+        }
         if (pensionForm != null && creado?.id_alumno) {
           await guardarPensionAlumno(creado.id_alumno, pensionForm)
         }
@@ -245,10 +280,18 @@ export default function AlumnoFormSheet({
             {tab === 'academico' && (
               <>
                 <Section titulo="Plan y turno">
+                  <Row label="Disciplina">
+                    <select value={form.id_programa} disabled={!editando} onChange={e => { set('id_programa', e.target.value); set('id_plan', ''); set('id_turno', '') }}>
+                      <option value="">— Seleccionar —</option>
+                      {programas.map(p => (
+                        <option key={p.id_programa} value={p.id_programa}>{p.nombre}</option>
+                      ))}
+                    </select>
+                  </Row>
                   <Row label="Plan mensualidad">
                     <select value={form.id_plan} onChange={e => set('id_plan', e.target.value)}>
                       <option value="">— Seleccionar —</option>
-                      {planes.map(p => (
+                      {planes.filter(p => !form.id_programa || String(p.id_programa) === String(form.id_programa)).map(p => (
                         <option key={p.id_plan} value={p.id_plan}>{p.nombre} · S/ {Number(p.monto).toFixed(0)}</option>
                       ))}
                     </select>
@@ -266,13 +309,16 @@ export default function AlumnoFormSheet({
                   <Row label="Turno">
                     <select value={form.id_turno} onChange={e => set('id_turno', e.target.value)}>
                       <option value="">— Seleccionar —</option>
-                      {turnos.map(t => (
-                        <option key={t.id_turno} value={t.id_turno}>{t.nombre}</option>
+                      {turnos.filter(t => !form.id_programa || String(t.id_programa) === String(form.id_programa)).map(t => (
+                        <option key={t.id_turno} value={t.id_turno}>
+                          {t.nombre} · {etiquetaDias(t.dias_array)} · {rangoHorario(t.hora_inicio, t.hora_fin)}
+                        </option>
                       ))}
                     </select>
                   </Row>
                 </Section>
 
+                {(programas.find(p => String(p.id_programa) === String(form.id_programa))?.usa_grados !== false) && (
                 <Section titulo="Cinturón actual">
                   <div style={{ padding: '10px 12px 12px' }}>
                     <p style={{ fontSize: 12, color: 'var(--label3)', marginBottom: 10 }}>
@@ -289,6 +335,7 @@ export default function AlumnoFormSheet({
                     )}
                   </div>
                 </Section>
+                )}
 
                 <Section titulo="Estado en la academia">
                   <Row label="Estado">

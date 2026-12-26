@@ -16,7 +16,10 @@ import { listarMensualidadesProximasAVencer, DIAS_VENCE_MENSUALIDAD_PRONTO, clas
 import { SkeletonList } from '@/components/ui/Skeleton'
 import AlumnoAvatar from '@/components/alumnos/AlumnoAvatar'
 import { montoPensionAlumno, tienePensionEspecial } from '@/lib/academia/pension'
-import { actualizarMontoPlan, listarPlanes } from '@/lib/services/alumno.service'
+import { actualizarMontoPlan, listarAlumnos, listarPlanes } from '@/lib/services/alumno.service'
+import { useDisciplina } from '@/lib/academia/useDisciplina'
+import { alumnoEnDisciplina, montoDisciplina, pagoEsDeDisciplina } from '@/lib/academia/disciplina'
+import { listarProgramas } from '@/lib/services/programa.service'
 import { obtenerNumeroRecibo, asegurarNumeroRecibo } from '@/lib/academia/recibo.service'
 import { generarReciboPdf } from '@/lib/academia/recibo-pdf'
 import ReciboPreview from '@/components/pagos/ReciboPreview'
@@ -155,6 +158,8 @@ export default function PagosPage() {
   const [listError, setListError] = useState(null)
   const [proximosVencer, setProximosVencer] = useState([])
   const [planes, setPlanes] = useState([])
+  const [programas, setProgramas] = useState([])
+  const disciplina = useDisciplina()
   const [planDraft, setPlanDraft] = useState({})
   const [planSaving, setPlanSaving] = useState(null)
   const [mesEstadisticasYm, setMesEstadisticasYm] = useState(() => ymDesdeFechaRef())
@@ -197,11 +202,13 @@ export default function PagosPage() {
     const key = String(form.id_alumno)
     if (planMontoAplicado.current === key) return
     const alum = alumnos.find((a) => String(a.id_alumno) === key)
-    const mPlan = montoPensionAlumno(alum)
+    const mPlan = disciplina.principal
+      ? (montoDisciplina(alum, 'taekwondo') || montoPensionAlumno(alum))
+      : montoDisciplina(alum, disciplina.codigo)
     if (!mPlan) return
     planMontoAplicado.current = key
     setForm((prev) => ({ ...prev, monto: Number(mPlan) }))
-  }, [form.id_alumno, alumnos])
+  }, [form.id_alumno, alumnos, disciplina])
 
   async function fetchAll() {
     setLoading(true)
@@ -215,16 +222,14 @@ export default function PagosPage() {
       }
       const selPagos =
         '*, alumno:id_alumno(id_alumno, nombres, apellidos, dni, telefono, foto_url, codigo_alumno), sede:id_sede(nombre), concepto_pago(nombre), metodo_cat:metodo_pago!id_metodo(nombre)'
-      const [{ data: pagosData, error: errPagos }, { data: alumnosData, error: errAlum }, planesData] = await Promise.all([
+      const [{ data: pagosData, error: errPagos }, alumnosData, planesData, programasData] = await Promise.all([
         supabase.from('pago').select(selPagos).order('fecha_pago', { ascending: false }).limit(500),
-        supabase
-          .from('alumno')
-          .select('id_alumno, nombres, apellidos, dni, estado, telefono, id_sede, monto_mensualidad, plan:id_plan(id_plan, nombre, monto)')
-          .neq('estado', 'retirado')
-          .order('apellidos'),
+        listarAlumnos().catch(() => []),
         listarPlanes().catch(() => []),
+        listarProgramas().catch(() => []),
       ])
       setPlanes(planesData || [])
+      setProgramas(programasData || [])
       setPlanDraft(Object.fromEntries((planesData || []).map((p) => [p.id_plan, String(p.monto)])))
       if (errPagos) {
         console.error(errPagos)
@@ -243,21 +248,7 @@ export default function PagosPage() {
       } else {
         setPagos(pagosData || [])
       }
-      if (errAlum) {
-        const retryAlum = await supabase
-          .from('alumno')
-          .select('id_alumno, nombres, apellidos, dni, estado, telefono, id_sede, plan:id_plan(id_plan, nombre, monto)')
-          .neq('estado', 'retirado')
-          .order('apellidos')
-        if (!retryAlum.error) setAlumnos(retryAlum.data || [])
-        else {
-          console.error(errAlum)
-          setListError((prev) => (prev ? `${prev}; ` : '') + (errAlum.message || 'Error al cargar alumnos'))
-          setAlumnos([])
-        }
-      } else {
-        setAlumnos(alumnosData || [])
-      }
+      setAlumnos(alumnosData || [])
 
       try {
         const prox = await listarMensualidadesProximasAVencer()
@@ -310,7 +301,7 @@ export default function PagosPage() {
         metodo_pago: form.metodo_pago || 'efectivo',
         observaciones: form.observaciones?.trim() || null,
         estado: 'pagado',
-        id_plan: alum?.plan?.id_plan ?? null,
+        id_plan: planes.find((p) => p.programa?.codigo === disciplina.codigo)?.id_plan || alum?.plan?.id_plan || null,
         id_concepto,
         id_metodo,
         numero_recibo: numero,
@@ -382,13 +373,28 @@ export default function PagosPage() {
 
   const ymMesActualHoy = ymDesdeFechaRef()
   const ymMesAnteriorVsHoy = ymRestarMeses(ymMesActualHoy, 1)
-  const cobradoMesSeleccion = sumaCobradoMes(pagos, mesEstadisticasYm)
-  const cobradoMesPasadoVsHoy = sumaCobradoMes(pagos, ymMesAnteriorVsHoy)
+  const programaActivo = programas.find((p) => p.codigo === disciplina.codigo)
+  const alumnosDisciplina = useMemo(
+    () => alumnos.filter((a) => alumnoEnDisciplina(a, disciplina.codigo)),
+    [alumnos, disciplina.codigo],
+  )
+  const idsDisciplina = useMemo(() => new Set(alumnosDisciplina.map((a) => a.id_alumno)), [alumnosDisciplina])
+  const pagosDisciplina = useMemo(
+    () => pagos.filter((p) => idsDisciplina.has(p.id_alumno || p.alumno?.id_alumno) && pagoEsDeDisciplina(p, disciplina.codigo, planes)),
+    [pagos, idsDisciplina, disciplina.codigo, planes],
+  )
+  const planesDisciplina = useMemo(
+    () => planes.filter((p) => !programaActivo || p.id_programa === programaActivo.id_programa),
+    [planes, programaActivo],
+  )
 
-  const pendientes = pagos.filter((p) => p.estado === 'pendiente' || p.estado === 'vencido').length
+  const cobradoMesSeleccion = sumaCobradoMes(pagosDisciplina, mesEstadisticasYm)
+  const cobradoMesPasadoVsHoy = sumaCobradoMes(pagosDisciplina, ymMesAnteriorVsHoy)
+
+  const pendientes = pagosDisciplina.filter((p) => p.estado === 'pendiente' || p.estado === 'vencido').length
 
   const filtradosOrdenados = useMemo(() => {
-    const base = filtro === 'todos' ? pagos : pagos.filter((p) => p.estado === filtro)
+    const base = filtro === 'todos' ? pagosDisciplina : pagosDisciplina.filter((p) => p.estado === filtro)
     const sorted = [...base].sort((a, b) => {
       const pa = PRIORIDAD_ESTADO[a.estado] ?? 9
       const pb = PRIORIDAD_ESTADO[b.estado] ?? 9
@@ -413,7 +419,7 @@ export default function PagosPage() {
         .toLowerCase()
       return blob.includes(t)
     })
-  }, [pagos, filtro, search])
+  }, [pagosDisciplina, filtro, search])
 
   const alumSel = useMemo(
     () => alumnos.find((a) => String(a.id_alumno) === String(form.id_alumno)),
@@ -441,8 +447,8 @@ export default function PagosPage() {
 
   return (
     <AdminLayout
-      title="Pagos y mensualidades"
-      subtitle={`${pagos.length} movimientos · ${pendientes} pendientes o vencidos · ${alumnos.length} alumnos`}
+      title={`Pagos · ${disciplina.nombre}`}
+      subtitle={`${pagosDisciplina.length} movimientos · ${pendientes} pendientes o vencidos · ${alumnosDisciplina.length} alumnos de ${disciplina.nombre}`}
       actions={
         <button
           className="ios-btn ios-btn-primary"
@@ -456,13 +462,13 @@ export default function PagosPage() {
       }
     >
       <div style={{ maxWidth: 1180, margin: '0 auto' }}>
-        {planes.length ? (
+        {planesDisciplina.length ? (
           <div className="academy-card" style={{ marginBottom: 14 }}>
-            <p style={{ fontSize: 14, fontWeight: 700, marginBottom: 4 }}>Precios de los planes</p>
+            <p style={{ fontSize: 14, fontWeight: 700, marginBottom: 4 }}>Precios de {disciplina.nombre}</p>
             <p style={{ fontSize: 12, color: 'var(--academy-muted, var(--label3))', marginBottom: 10 }}>
               Si cambias un plan, se actualizan las pensiones pendientes de los alumnos que usan ese precio.
             </p>
-            {planes.map((p) => (
+            {planesDisciplina.map((p) => (
               <div key={p.id_plan} style={{ display: 'flex', gap: 8, alignItems: 'center', marginBottom: 8, flexWrap: 'wrap' }}>
                 <span style={{ flex: '1 1 180px', fontSize: 13, fontWeight: 600 }}>{p.nombre}</span>
                 <input
@@ -627,8 +633,8 @@ export default function PagosPage() {
             icon="calendar_month"
           />
           <StatMini label="Pendientes / vencidos" valor={pendientes} color="#D97706" icon="schedule" />
-          <StatMini label="Movimientos" valor={pagos.length} color="#1F3864" icon="receipt_long" />
-          <StatMini label="Alumnos (cobros)" valor={alumnos.length} color="#E53935" icon="school" />
+          <StatMini label="Movimientos" valor={pagosDisciplina.length} color="#1F3864" icon="receipt_long" />
+          <StatMini label="Alumnos (cobros)" valor={alumnosDisciplina.length} color="#E53935" icon="school" />
         </div>
 
         {proximosVencer.length > 0 && (
@@ -1038,7 +1044,7 @@ export default function PagosPage() {
                       onChange={(e) => setForm((prev) => ({ ...prev, id_alumno: e.target.value }))}
                     >
                       <option value="">Elige un alumno…</option>
-                      {alumnos.map((a) => (
+                      {alumnosDisciplina.map((a) => (
                         <option key={a.id_alumno} value={a.id_alumno}>
                           {a.apellidos}, {a.nombres} ({a.estado})
                         </option>
@@ -1047,8 +1053,8 @@ export default function PagosPage() {
                   </PagoRow>
                   {alumSel ? (
                     <div style={{ padding: '6px 16px 12px', fontSize: 12, color: 'var(--label3)' }}>
-                      Plan <strong style={{ color: 'var(--label)' }}>{alumSel.plan?.nombre || 'sin plan'}</strong> · sugerido{' '}
-                      <strong>{formatMoney(montoPensionAlumno(alumSel))}</strong>
+                      {disciplina.nombre} · sugerido{' '}
+                      <strong>{formatMoney(disciplina.principal ? (montoDisciplina(alumSel, 'taekwondo') || montoPensionAlumno(alumSel)) : montoDisciplina(alumSel, disciplina.codigo))}</strong>
                       {tienePensionEspecial(alumSel) ? ' · pensión especial' : ''}
                     </div>
                   ) : null}

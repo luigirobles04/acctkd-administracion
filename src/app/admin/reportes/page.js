@@ -9,6 +9,9 @@ import { formatMoney } from '@/lib/utils/format'
 import { resumirAsistenciaMes, resumirPagosMes } from '@/lib/academia/reporte-mensual'
 import { generarReporteMensualPdf } from '@/lib/academia/recibo-pdf'
 import { BarChart3, FileDown } from 'lucide-react'
+import { listarAlumnos, listarPlanes } from '@/lib/services/alumno.service'
+import { useDisciplina } from '@/lib/academia/useDisciplina'
+import { alumnoEnDisciplina, pagoEsDeDisciplina } from '@/lib/academia/disciplina'
 
 function ymHoy() {
   return new Date().toISOString().slice(0, 7)
@@ -26,7 +29,10 @@ export default function ReportesPage() {
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState(null)
   const [pagos, setPagos] = useState([])
-  const [asist, setAsist] = useState({ presente: 0, total: 0, pct: null })
+  const [asistRows, setAsistRows] = useState([])
+  const [alumnos, setAlumnos] = useState([])
+  const [planes, setPlanes] = useState([])
+  const disciplina = useDisciplina()
 
   useEffect(() => {
     async function load() {
@@ -41,22 +47,26 @@ export default function ReportesPage() {
         const [y, m] = ym.split('-').map(Number)
         const inicio = `${ym}-01`
         const fin = new Date(y, m, 0).toISOString().slice(0, 10)
-        const [pagosRes, asistRes] = await Promise.all([
+        const [pagosRes, asistRes, listaAlumnos, listaPlanes] = await Promise.all([
           supabase
             .from('pago')
-            .select('id_pago, estado, monto, monto_final, fecha_pago, fecha_vencimiento, alumno:id_alumno(nombres, apellidos)')
+            .select('id_pago, id_alumno, id_plan, estado, monto, monto_final, fecha_pago, fecha_vencimiento, alumno:id_alumno(nombres, apellidos)')
             .limit(8000),
           supabase
             .from('asistencia_alumno')
-            .select('presente, clase!inner(fecha)')
+            .select('presente, id_alumno, clase!inner(fecha, turno:id_turno(programa:id_programa(codigo)))')
             .gte('clase.fecha', inicio)
             .lte('clase.fecha', fin)
             .limit(8000),
+          listarAlumnos().catch(() => []),
+          listarPlanes().catch(() => []),
         ])
         if (pagosRes.error) throw pagosRes.error
         if (asistRes.error) throw asistRes.error
         setPagos(pagosRes.data || [])
-        setAsist(resumirAsistenciaMes(asistRes.data || []))
+        setAlumnos(listaAlumnos || [])
+        setPlanes(listaPlanes || [])
+        setAsistRows(asistRes.data || [])
       } catch (err) {
         setError(err?.message || 'No se pudo armar el reporte')
       } finally {
@@ -66,11 +76,27 @@ export default function ReportesPage() {
     load()
   }, [ym])
 
-  const resumen = useMemo(() => resumirPagosMes(pagos, ym), [pagos, ym])
+  const idsDisciplina = useMemo(
+    () => new Set(alumnos.filter((a) => alumnoEnDisciplina(a, disciplina.codigo)).map((a) => a.id_alumno)),
+    [alumnos, disciplina.codigo],
+  )
+  const pagosDisciplina = useMemo(
+    () => pagos.filter((p) => idsDisciplina.has(p.id_alumno) && pagoEsDeDisciplina(p, disciplina.codigo, planes)),
+    [pagos, idsDisciplina, disciplina.codigo, planes],
+  )
+  const asist = useMemo(() => {
+    const rows = asistRows.filter((r) => {
+      const codigo = r.clase?.turno?.programa?.codigo
+      if (codigo) return codigo === disciplina.codigo
+      return idsDisciplina.has(r.id_alumno)
+    })
+    return resumirAsistenciaMes(rows)
+  }, [asistRows, disciplina.codigo, idsDisciplina])
+  const resumen = useMemo(() => resumirPagosMes(pagosDisciplina, ym), [pagosDisciplina, ym])
 
   function descargar() {
     generarReporteMensualPdf({
-      academiaNombre: process.env.NEXT_PUBLIC_ACADEMIA_NOMBRE || 'ACCTKD',
+      academiaNombre: `${process.env.NEXT_PUBLIC_ACADEMIA_NOMBRE || 'ACCTKD'} · ${disciplina.nombre}`,
       mesLabel: tituloMes(ym),
       cobrado: resumen.cobrado,
       pendientes: resumen.pendientes,
@@ -82,8 +108,8 @@ export default function ReportesPage() {
 
   return (
     <AdminLayout
-      title="Reportes"
-      subtitle="Ingresos, morosos y asistencia del mes"
+      title={`Reportes · ${disciplina.nombre}`}
+      subtitle={`Ingresos, morosos y asistencia de ${disciplina.nombre} · Sede El Recreo`}
       actions={
         <button type="button" className="ios-btn ios-btn-primary" style={{ height: 38, padding: '0 14px', fontSize: 13 }} onClick={descargar} disabled={loading}>
           <FileDown size={16} />

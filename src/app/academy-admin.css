@@ -126,6 +126,56 @@ html[data-academy-theme='dark'] .academy-shell {
   color: var(--academy-text);
 }
 .academy-navbar p { font-size: 11px; color: var(--academy-muted); }
+.disciplina-tabs { margin-bottom: 16px; }
+.disciplina-tabs-sede {
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--academy-muted);
+  margin: 0 0 8px;
+}
+.disciplina-tabs-row {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+.disciplina-tab {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  min-height: 58px;
+  padding: 10px 12px;
+  border-radius: 14px;
+  border: 1px solid var(--academy-border);
+  background: var(--academy-card);
+  color: var(--academy-text);
+  cursor: pointer;
+  text-align: left;
+}
+.disciplina-tab strong { font-size: 15px; }
+.disciplina-tab span { font-size: 11px; color: var(--academy-muted); font-weight: 600; }
+.disciplina-tab.active {
+  border-color: var(--disciplina-color, #1a4d8c);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--disciplina-color, #1a4d8c) 22%, transparent);
+  background: color-mix(in srgb, var(--disciplina-color, #1a4d8c) 10%, var(--academy-card));
+}
+.disciplina-kpis {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+  margin-bottom: 14px;
+}
+.disciplina-kpis .academy-card { display: flex; flex-direction: column; gap: 4px; }
+.disciplina-kpis strong { font-size: 22px; }
+.disciplina-kpis span { font-size: 12px; color: var(--academy-muted); font-weight: 600; }
+.disciplina-acciones { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 14px; }
+.academy-navbar-copy { flex: 1; min-width: 0; }
+.academy-navbar-copy h1,
+.academy-navbar-copy p {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
 
 .academy-icon-btn {
   width: 36px; height: 36px; border-radius: 10px;
@@ -407,7 +457,99 @@ html[data-academy-theme='dark'] .academy-skel {
 }
 .academy-quick-card span { font-size: 13px; font-weight: 600; color: var(--academy-text); }
 
+.horario-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1.1fr) minmax(280px, 0.9fr);
+  gap: 14px;
+  align-items: start;
+}
+.horario-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));
+  gap: 10px;
+}
+.horario-card {
+  text-align: left;
+  border: 1px solid var(--academy-border);
+  background: var(--academy-card);
+  border-radius: 14px;
+  padding: 12px 14px;
+  cursor: pointer;
+  color: var(--academy-text);
+}
+.horario-card strong { display: block; font-size: 14px; }
+.horario-card span, .horario-card em {
+  display: block;
+  font-style: normal;
+  font-size: 12px;
+  color: var(--academy-muted);
+  margin-top: 4px;
+}
+.horario-card.active { border-color: #1a4d8c; box-shadow: 0 0 0 2px rgba(26, 77, 140, 0.15); }
+.horario-card.off { opacity: 0.65; }
+.horario-detalle { min-height: 360px; }
+.horario-alumno {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  padding: 10px 4px;
+  border: none;
+  border-bottom: 1px solid var(--academy-border);
+  background: transparent;
+  color: var(--academy-text);
+  text-align: left;
+  cursor: pointer;
+  font-size: 14px;
+}
+.horario-alumno span { flex: 1; min-width: 0; }
+.horario-alumno em { font-style: normal; font-size: 12px; color: var(--academy-muted); }
+.horario-mover {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  flex-wrap: wrap;
+  margin-bottom: 10px;
+  padding: 10px;
+  border-radius: 12px;
+  background: #eef2ff;
+}
+.horario-mover select, .horario-nombre, .horario-horas input {
+  height: 38px;
+  border: 1px solid var(--academy-border);
+  border-radius: 10px;
+  padding: 0 10px;
+  background: var(--academy-card);
+  color: var(--academy-text);
+}
+.horario-presets, .horario-dias { display: flex; flex-wrap: wrap; gap: 8px; margin: 8px 0 12px; }
+.horario-dia {
+  min-width: 46px;
+  height: 36px;
+  border-radius: 10px;
+  border: 1px solid var(--academy-border);
+  background: var(--academy-card);
+  cursor: pointer;
+  font-weight: 600;
+}
+.horario-dia.on { background: #1a4d8c; color: #fff; border-color: #1a4d8c; }
+.horario-horas { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-bottom: 12px; }
+.horario-horas label { display: flex; flex-direction: column; gap: 6px; font-size: 12px; color: var(--academy-muted); font-weight: 600; }
+.horario-check { display: flex; align-items: center; gap: 8px; font-size: 13px; margin-bottom: 8px; }
+.horario-nombre { width: 100%; }
+@media (max-width: 900px) {
+  .horario-layout { grid-template-columns: 1fr; }
+}
+
+@media (max-width: 700px) {
+  .disciplina-kpis { grid-template-columns: 1fr; }
+  .disciplina-tab { min-height: 52px; padding: 8px 10px; }
+  .disciplina-tab strong { font-size: 13px; }
+}
+
 @media (max-width: 1023px) {
+  .academy-navbar { flex-wrap: wrap; padding: 10px 12px; }
+  .academy-navbar-copy { flex: 1 1 160px; }
   .academy-sidebar { transform: translateX(-100%); transition: transform 0.25s ease; }
   .academy-sidebar.open { transform: translateX(0); }
   .academy-main { margin-left: 0; }

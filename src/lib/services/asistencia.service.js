@@ -36,7 +36,7 @@ export async function listarTurnos() {
   const supabase = getSupabase()
   const { data, error } = await supabase
     .from('turno')
-    .select('id_turno, nombre, hora_inicio, hora_fin, dias_semana, dias_array, activo, sede:id_sede(id_sede, nombre)')
+    .select('id_turno, nombre, hora_inicio, hora_fin, dias_semana, dias_array, activo, id_programa, programa:id_programa(id_programa, codigo, nombre, color), sede:id_sede(id_sede, nombre)')
     .eq('activo', true)
     .order('hora_inicio', { ascending: true })
   if (error) throw error
@@ -69,12 +69,16 @@ export async function listarAsistenciaDeTurno({ idTurno, fecha }) {
   const supabase = getSupabase()
   const clase = await obtenerOCrearClase({ idTurno, fecha })
 
-  const { data: alumnos, error: errAl } = await supabase
-    .from('alumno')
-    .select('id_alumno, codigo_alumno, nombres, apellidos, sexo, foto_url, estado, grado:id_grado_actual(nombre, color_cinturon)')
-    .eq('id_turno', idTurno)
-    .in('estado', ['activo', 'prueba'])
-    .order('apellidos', { ascending: true })
+  const { idsAlumnosDeTurno } = await import('@/lib/services/programa.service')
+  const ids = await idsAlumnosDeTurno(idTurno)
+  const { data: alumnos, error: errAl } = ids.length
+    ? await supabase
+      .from('alumno')
+      .select('id_alumno, codigo_alumno, nombres, apellidos, sexo, foto_url, estado, grado:id_grado_actual(nombre, color_cinturon)')
+      .in('id_alumno', ids)
+      .in('estado', ['activo', 'prueba'])
+      .order('apellidos', { ascending: true })
+    : { data: [], error: null }
   if (errAl) throw errAl
 
   const { data: marcas, error: errMar } = await supabase
@@ -340,12 +344,16 @@ export async function listarAsistenciaRangoTurno({ idTurno, fechaDesde, fechaHas
 
   const clasesPorFecha = new Map((clasesRows || []).map((c) => [c.fecha, c]))
 
-  const { data: alumnos, error: errAl } = await supabase
-    .from('alumno')
-    .select('id_alumno, codigo_alumno, nombres, apellidos, sexo, foto_url, grado:id_grado_actual(nombre, color_cinturon)')
-    .eq('id_turno', idTurno)
-    .in('estado', ['activo', 'prueba'])
-    .order('apellidos', { ascending: true })
+  const { idsAlumnosDeTurno } = await import('@/lib/services/programa.service')
+  const ids = await idsAlumnosDeTurno(idTurno)
+  const { data: alumnos, error: errAl } = ids.length
+    ? await supabase
+      .from('alumno')
+      .select('id_alumno, codigo_alumno, nombres, apellidos, sexo, foto_url, grado:id_grado_actual(nombre, color_cinturon)')
+      .in('id_alumno', ids)
+      .in('estado', ['activo', 'prueba'])
+      .order('apellidos', { ascending: true })
+    : { data: [], error: null }
 
   if (errAl) throw errAl
   const lista = alumnos || []
