@@ -12,11 +12,11 @@ import {
   obtenerMapaAlertasMensualidadPorAlumno,
   DIAS_VENCE_MENSUALIDAD_PRONTO,
 } from '@/lib/services/pagoAlerts.service'
-import { listarAlumnos } from '@/lib/services/alumno.service'
+import { listarAlumnos, listarPlanes } from '@/lib/services/alumno.service'
+import { listarProgramas } from '@/lib/services/programa.service'
 import AlumnoAvatar from '@/components/alumnos/AlumnoAvatar'
-import { alumnoEnDisciplina, hrefDisciplina } from '@/lib/academia/disciplina'
+import { alumnosActivosDeDisciplina, hrefDisciplina, pagoEsDeDisciplina } from '@/lib/academia/disciplina'
 import { useDisciplina } from '@/lib/academia/useDisciplina'
-import { talleresActivos } from '@/lib/academia/pension'
 import {
   GraduationCap,
   CreditCard,
@@ -73,12 +73,12 @@ function saludoAhora() {
   return 'Buenas noches'
 }
 
-function alumnosDeDisciplina(lista, codigo) {
-  const activos = lista || []
-  if (codigo === 'taekwondo') {
-    return activos.filter((a) => alumnoEnDisciplina(a, 'taekwondo') || talleresActivos(a).length === 0)
+function totalAsistMesLabel(pct, numAlumnos) {
+  if (pct == null) {
+    if (!numAlumnos) return 'Sin alumnos para tomar asistencia'
+    return 'Sin marcas de asistencia este mes'
   }
-  return activos.filter((a) => alumnoEnDisciplina(a, codigo))
+  return 'Presentes / total de marcas del mes'
 }
 
 export default function DashboardPage() {
@@ -116,42 +116,62 @@ export default function DashboardPage() {
       const ymActual = today.toISOString().slice(0, 7)
       const ymAnterior = ymRestarMeses(ymActual, 1)
 
-      const [{ count: al }, { count: ma }, { count: pa }, { count: ca }, { count: caAct }] = await Promise.all([
-        supabase.from('alumno').select('*', { count: 'exact', head: true }).eq('estado', 'activo'),
-        supabase.from('maestro').select('*', { count: 'exact', head: true }).eq('estado', 'activo'),
-        supabase.from('pago').select('*', { count: 'exact', head: true }).gte('fecha_pago', inicioMes),
+      const [{ count: ca }, { count: caAct }] = await Promise.all([
         supabase.from('campeonato').select('*', { count: 'exact', head: true }),
         supabase.from('campeonato').select('*', { count: 'exact', head: true }).in('estado', ['inscripciones', 'en_curso']),
       ])
-      setStats({ alumnos: al ?? 0, maestros: ma ?? 0, pagos: pa ?? 0, campeonatos: ca ?? 0 })
 
-      const [pagosRes, asistRes, mapaAlertas, proximasAlertas, alumnosActivos] = await Promise.all([
-        supabase.from('pago').select('estado, monto, monto_final, fecha_pago, fecha_vencimiento, concepto_pago(codigo), concepto').limit(8000),
-        supabase.from('asistencia_alumno').select('presente, justificado, observacion, clase!inner(fecha)').gte('clase.fecha', inicioMes).lte('clase.fecha', finMes).limit(8000),
+      const [pagosRes, asistRes, mapaAlertas, proximasAlertas, alumnosActivos, planesData, programasData] = await Promise.all([
+        supabase.from('pago').select('id_alumno, id_plan, estado, monto, monto_final, fecha_pago, fecha_vencimiento, concepto_pago(codigo), concepto').limit(8000),
+        supabase.from('asistencia_alumno').select('id_alumno, presente, justificado, observacion, clase!inner(fecha)').gte('clase.fecha', inicioMes).lte('clase.fecha', finMes).limit(8000),
         obtenerMapaAlertasMensualidadPorAlumno().catch(() => ({})),
         listarMensualidadesProximasAVencer({ dias: DIAS_VENCE_MENSUALIDAD_PRONTO }).catch(() => []),
         listarAlumnos({ estado: 'activo' }).catch(() => []),
+        listarPlanes().catch(() => []),
+        listarProgramas().catch(() => []),
       ])
 
-      const pagosRows = pagosRes.data
-      const asistRows = asistRes.data
+      const alumnosDisc = alumnosActivosDeDisciplina(alumnosActivos, disciplina.codigo)
+      const idsDisciplina = new Set(alumnosDisc.map((a) => a.id_alumno))
+      const programaActivo = (programasData || []).find((p) => p.codigo === disciplina.codigo)
+
+      const pagosRowsAll = pagosRes.data || []
+      const pagosRows = pagosRowsAll.filter(
+        (p) => idsDisciplina.has(p.id_alumno) && pagoEsDeDisciplina(p, disciplina.codigo, planesData || []),
+      )
+      const asistRows = (asistRes.data || []).filter((r) => idsDisciplina.has(r.id_alumno))
 
       const cobradoMes = sumaCobradoMes(pagosRows, ymActual)
       const cobradoAnterior = sumaCobradoMes(pagosRows, ymAnterior)
       let vencidos = 0
       let proximos = 0
-      Object.values(mapaAlertas || {}).forEach((a) => {
+      Object.entries(mapaAlertas || {}).forEach(([id, a]) => {
+        if (!idsDisciplina.has(Number(id))) return
         if (a.vencida) vencidos += 1
         if (a.pendienteProximo) proximos += 1
       })
 
       const asist = { presente: 0, ausente: 0, justificada: 0, recuperacion: 0 }
-      ;(asistRows || []).forEach((r) => {
+      asistRows.forEach((r) => {
         const b = asistenciaBucket(r)
         if (asist[b] !== undefined) asist[b] += 1
       })
       const totalAsistMes = Object.values(asist).reduce((a, b) => a + b, 0)
       const pctAsistenciaMes = totalAsistMes > 0 ? Math.round((asist.presente / totalAsistMes) * 100) : null
+
+      let maestrosCount = 0
+      if (programaActivo?.id_programa) {
+        const { count: ma } = await supabase
+          .from('maestro')
+          .select('*', { count: 'exact', head: true })
+          .eq('estado', 'activo')
+          .eq('id_programa', programaActivo.id_programa)
+        maestrosCount = ma ?? 0
+      }
+
+      const pagosMesCount = pagosRows.filter(
+        (p) => p.estado === 'pagado' && typeof p.fecha_pago === 'string' && p.fecha_pago >= inicioMes,
+      ).length
 
       setKpis({
         cobradoMes,
@@ -159,11 +179,17 @@ export default function DashboardPage() {
         vencidos,
         proximos,
         pctAsistenciaMes,
-        campeonatosActivos: caAct ?? 0,
+        campeonatosActivos: disciplina.principal ? (caAct ?? 0) : 0,
       })
-      setAlertasCobro((proximasAlertas || []).slice(0, 5))
-      const alumnosDisc = alumnosDeDisciplina(alumnosActivos, disciplina.codigo)
-      setStats((prev) => ({ ...prev, alumnos: alumnosDisc.length }))
+      setAlertasCobro(
+        (proximasAlertas || []).filter((p) => idsDisciplina.has(p.id_alumno || p.alumno?.id_alumno)).slice(0, 5),
+      )
+      setStats({
+        alumnos: alumnosDisc.length,
+        maestros: maestrosCount,
+        pagos: pagosMesCount,
+        campeonatos: disciplina.principal ? (ca ?? 0) : 0,
+      })
       setAlumnosPreview(alumnosDisc.slice(0, 6))
       setLoading(false)
 
@@ -319,7 +345,9 @@ export default function DashboardPage() {
     {
       label: 'Alumnos activos',
       value: stats.alumnos,
-      meta: `${stats.maestros} instructores`,
+      meta: Number(stats.maestros) > 0
+        ? `${stats.maestros} instructor${stats.maestros === 1 ? '' : 'es'} · ${disciplina.nombre}`
+        : `Sin instructores en ${disciplina.nombre}`,
       href: '/admin/alumnos',
       icon: GraduationCap,
       bg: '#dbeafe',
@@ -328,7 +356,9 @@ export default function DashboardPage() {
     {
       label: 'Ingresos del mes',
       value: formatMoney(kpis.cobradoMes),
-      meta: `${kpis.deltaMes >= 0 ? '+' : ''}${kpis.deltaMes}% vs mes anterior`,
+      meta: kpis.cobradoMes > 0
+        ? `${kpis.deltaMes >= 0 ? '+' : ''}${kpis.deltaMes}% vs mes anterior · ${disciplina.nombre}`
+        : `Aún sin cobros de ${disciplina.nombre} este mes`,
       metaUp: kpis.deltaMes >= 0,
       href: '/admin/pagos',
       icon: CreditCard,
@@ -338,21 +368,31 @@ export default function DashboardPage() {
     {
       label: 'Asistencia del mes',
       value: kpis.pctAsistenciaMes != null ? `${kpis.pctAsistenciaMes}%` : '—',
-      meta: 'Marcas presentes / total',
+      meta: totalAsistMesLabel(kpis.pctAsistenciaMes, stats.alumnos),
       href: '/admin/asistencia',
       icon: CalendarCheck,
       bg: '#dcfce7',
       fg: '#16a34a',
     },
-    {
-      label: 'Próximos eventos',
-      value: kpis.campeonatosActivos,
-      meta: 'Inscripciones o en curso',
-      href: '/admin/campeonatos',
-      icon: Trophy,
-      bg: '#f3e8ff',
-      fg: '#9333ea',
-    },
+    disciplina.principal
+      ? {
+          label: 'Próximos eventos',
+          value: kpis.campeonatosActivos,
+          meta: 'FestCup y campeonatos',
+          href: '/admin/campeonatos',
+          icon: Trophy,
+          bg: '#f3e8ff',
+          fg: '#9333ea',
+        }
+      : {
+          label: 'Mensualidades',
+          value: kpis.vencidos + kpis.proximos,
+          meta: `${kpis.vencidos} vencida${kpis.vencidos === 1 ? '' : 's'} · ${kpis.proximos} próxima${kpis.proximos === 1 ? '' : 's'}`,
+          href: '/admin/pagos',
+          icon: Wallet,
+          bg: '#ffedd5',
+          fg: '#ea580c',
+        },
   ]
 
   return (
@@ -418,7 +458,7 @@ export default function DashboardPage() {
             {loading ? (
               <SkeletonList rows={4} />
             ) : alumnosPreview.length === 0 ? (
-              <p style={{ fontSize: 13, color: 'var(--academy-muted)' }}>Aún no hay alumnos activos.</p>
+              <p style={{ fontSize: 13, color: 'var(--academy-muted)' }}>Aún no hay alumnos activos en {disciplina.nombre}.</p>
             ) : (
               alumnosPreview.map((a) => (
                 <button
@@ -440,7 +480,7 @@ export default function DashboardPage() {
           </div>
           <div className="academy-card">
             <p style={{ fontWeight: 700, fontSize: 14, marginBottom: 4 }}>Pagos por estado</p>
-            <p style={{ fontSize: 12, color: 'var(--academy-muted)', marginBottom: 12 }}>Distribución de registros recientes</p>
+            <p style={{ fontSize: 12, color: 'var(--academy-muted)', marginBottom: 12 }}>Cuotas y cobros de {disciplina.nombre}</p>
             <div style={{ height: 220, position: 'relative' }}>
               <canvas ref={pagoEstadoRef} aria-label="Gráfico pagos por estado" />
               {!chartsReady && (
@@ -455,14 +495,14 @@ export default function DashboardPage() {
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))', gap: 12, marginBottom: 20 }}>
           <div className="academy-card">
             <p style={{ fontWeight: 700, fontSize: 14, marginBottom: 4 }}>Ingresos por mes</p>
-            <p style={{ fontSize: 12, color: 'var(--academy-muted)', marginBottom: 12 }}>Suma de pagos marcados como pagados</p>
+            <p style={{ fontSize: 12, color: 'var(--academy-muted)', marginBottom: 12 }}>Solo ingresos de {disciplina.nombre}</p>
             <div style={{ height: 220, position: 'relative' }}>
               <canvas ref={ingresoMesRef} aria-label="Gráfico ingresos por mes" />
             </div>
           </div>
           <div className="academy-card">
             <p style={{ fontWeight: 700, fontSize: 14, marginBottom: 4 }}>Asistencias del mes</p>
-            <p style={{ fontSize: 12, color: 'var(--academy-muted)', marginBottom: 12 }}>Marcas en clases del periodo</p>
+            <p style={{ fontSize: 12, color: 'var(--academy-muted)', marginBottom: 12 }}>Alumnos de {disciplina.nombre} en el mes</p>
             <div style={{ height: 200, position: 'relative' }}>
               <canvas ref={asisteRef} aria-label="Gráfico asistencias" />
             </div>

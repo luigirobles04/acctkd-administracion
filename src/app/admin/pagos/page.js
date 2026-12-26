@@ -18,7 +18,12 @@ import AlumnoAvatar from '@/components/alumnos/AlumnoAvatar'
 import { montoPensionAlumno, tienePensionEspecial } from '@/lib/academia/pension'
 import { actualizarMontoPlan, listarAlumnos, listarPlanes } from '@/lib/services/alumno.service'
 import { useDisciplina } from '@/lib/academia/useDisciplina'
-import { alumnoEnDisciplina, montoDisciplina, pagoEsDeDisciplina } from '@/lib/academia/disciplina'
+import {
+  alumnosActivosDeDisciplina,
+  matriculaDeDisciplina,
+  montoDisciplina,
+  pagoEsDeDisciplina,
+} from '@/lib/academia/disciplina'
 import { listarProgramas } from '@/lib/services/programa.service'
 import { obtenerNumeroRecibo, asegurarNumeroRecibo } from '@/lib/academia/recibo.service'
 import { generarReciboPdf } from '@/lib/academia/recibo-pdf'
@@ -161,7 +166,6 @@ export default function PagosPage() {
   const [editPago, setEditPago] = useState(null)
   const [editSaving, setEditSaving] = useState(false)
   const [recWa, setRecWa] = useState(null)
-  const [recWaBusy, setRecWaBusy] = useState(false)
   const [listError, setListError] = useState(null)
   const [proximosVencer, setProximosVencer] = useState([])
   const [planes, setPlanes] = useState([])
@@ -299,9 +303,10 @@ export default function PagosPage() {
 
   async function cargarRecordatoriosWa() {
     try {
-      const res = await adminFetch('/api/admin/academia/recordatorios')
+      const res = await adminFetch(`/api/admin/academia/recordatorios?d=${encodeURIComponent(disciplina.codigo)}`)
       const json = await res.json()
-      if (res.ok) setRecWa(json)
+      if (res.ok && json?.pendientes) setRecWa(json)
+      else setRecWa({ pendientes: { antes_3d: 0, dia_vence: 0 }, preview: { antes_3d: [], dia_vence: [] } })
     } catch {
       /* ignore */
     }
@@ -309,28 +314,8 @@ export default function PagosPage() {
 
   useEffect(() => {
     cargarRecordatoriosWa()
-  }, [])
+  }, [disciplina.codigo])
 
-  async function ejecutarRecordatoriosAhora({ forzar = false } = {}) {
-    setRecWaBusy(true)
-    try {
-      const res = await adminFetch('/api/admin/academia/recordatorios', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ forzar }),
-      })
-      const json = await res.json()
-      if (!res.ok) throw new Error(json.error || 'Error')
-      alert(
-        `Recordatorios: ${json.enviados} enviados · ${json.manual} listos manual · ${json.fallidos} fallidos · ${json.omitidos} omitidos`,
-      )
-      await cargarRecordatoriosWa()
-    } catch (err) {
-      alert(err.message || 'No se pudo ejecutar')
-    } finally {
-      setRecWaBusy(false)
-    }
-  }
 
   async function handleSave(e) {
     e.preventDefault()
@@ -370,7 +355,11 @@ export default function PagosPage() {
         metodo_pago: form.metodo_pago || 'efectivo',
         observaciones: form.observaciones?.trim() || null,
         estado: 'pagado',
-        id_plan: planes.find((p) => p.programa?.codigo === disciplina.codigo)?.id_plan || alum?.plan?.id_plan || null,
+        id_plan:
+          planes.find((p) => p.programa?.codigo === disciplina.codigo)?.id_plan
+          || matriculaDeDisciplina(alum, disciplina.codigo)?.id_plan
+          || (disciplina.principal ? alum?.plan?.id_plan : null)
+          || null,
         id_concepto,
         id_metodo,
         numero_recibo: numero,
@@ -517,17 +506,30 @@ export default function PagosPage() {
   const ymMesAnteriorVsHoy = ymRestarMeses(ymMesActualHoy, 1)
   const programaActivo = programas.find((p) => p.codigo === disciplina.codigo)
   const alumnosDisciplina = useMemo(
-    () => alumnos.filter((a) => alumnoEnDisciplina(a, disciplina.codigo)),
+    () => alumnosActivosDeDisciplina(alumnos, disciplina.codigo),
     [alumnos, disciplina.codigo],
   )
   const idsDisciplina = useMemo(() => new Set(alumnosDisciplina.map((a) => a.id_alumno)), [alumnosDisciplina])
   const pagosDisciplina = useMemo(
-    () => pagos.filter((p) => idsDisciplina.has(p.id_alumno || p.alumno?.id_alumno) && pagoEsDeDisciplina(p, disciplina.codigo, planes)),
-    [pagos, idsDisciplina, disciplina.codigo, planes],
+    () => pagos.filter((p) => pagoEsDeDisciplina(p, disciplina.codigo, planes)),
+    [pagos, disciplina.codigo, planes],
   )
   const planesDisciplina = useMemo(
     () => planes.filter((p) => !programaActivo || p.id_programa === programaActivo.id_programa),
     [planes, programaActivo],
+  )
+  const proximosDisciplina = useMemo(
+    () =>
+      proximosVencer.filter(
+        (p) =>
+          idsDisciplina.has(p.id_alumno || p.alumno?.id_alumno)
+          && pagoEsDeDisciplina(p, disciplina.codigo, planes),
+      ),
+    [proximosVencer, idsDisciplina, disciplina.codigo, planes],
+  )
+  const hayCobrosEnOtraDisciplina = useMemo(
+    () => pagos.some((p) => !pagoEsDeDisciplina(p, disciplina.codigo, planes)),
+    [pagos, disciplina.codigo, planes],
   )
 
   const cobradoMesSeleccion = sumaCobradoMes(pagosDisciplina, mesEstadisticasYm)
@@ -653,71 +655,64 @@ export default function PagosPage() {
         <div className="academy-card" style={{ marginBottom: 14 }}>
           <div style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', gap: 12, alignItems: 'flex-start' }}>
             <div>
-              <p style={{ fontSize: 14, fontWeight: 800, marginBottom: 4 }}>Recordatorios WhatsApp automáticos</p>
-              <p style={{ fontSize: 12, color: 'var(--academy-muted)', lineHeight: 1.45, maxWidth: 520 }}>
-                Todos los días a las <strong>9:00</strong> (hora Perú) se avisa a apoderados/alumnos con mensualidad que
-                vence en <strong>3 días</strong> o <strong>hoy</strong>. Cada aviso se envía una sola vez por cuota.
+              <p style={{ fontSize: 14, fontWeight: 800, marginBottom: 4 }}>Recordatorios por WhatsApp</p>
+              <p style={{ fontSize: 12, color: 'var(--academy-muted)', lineHeight: 1.45, maxWidth: 560 }}>
+                Cuotas de <strong>esta disciplina</strong> que vencen en <strong>3 días</strong> o <strong>hoy</strong>.
+                Pulsa <strong>Enviar</strong> en cada fila: se abre WhatsApp con el mensaje ya escrito (teléfono del apoderado o del alumno).
               </p>
-              {recWa ? (
-                <p style={{ fontSize: 12, marginTop: 8, color: recWa.apiConfigurada ? '#15803d' : '#b45309', fontWeight: 600 }}>
-                  {recWa.apiConfigurada
-                    ? 'Envío automático por API: activo'
-                    : 'API no configurada: el cron deja mensajes en «listo manual» — usa los enlaces o configura WhatsApp Cloud en Vercel'}
-                </p>
-              ) : null}
             </div>
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 8, minWidth: 200 }}>
-              <button
-                type="button"
-                className="ios-btn ios-btn-primary"
-                style={{ height: 40 }}
-                disabled={recWaBusy}
-                onClick={() => ejecutarRecordatoriosAhora()}
-              >
-                {recWaBusy ? 'Enviando…' : 'Enviar recordatorios de hoy'}
-              </button>
-              <button
-                type="button"
-                className="ios-btn ios-btn-ghost"
-                style={{ height: 36, fontSize: 13 }}
-                disabled={recWaBusy}
-                onClick={() => ejecutarRecordatoriosAhora({ forzar: true })}
-              >
-                Reenviar (forzar)
-              </button>
-            </div>
+            <button
+              type="button"
+              className="ios-btn ios-btn-ghost"
+              style={{ height: 38 }}
+              onClick={() => cargarRecordatoriosWa()}
+            >
+              Actualizar lista
+            </button>
           </div>
           {recWa ? (
-            <div style={{ marginTop: 14, display: 'grid', gap: 10, gridTemplateColumns: 'repeat(auto-fit, minmax(240px, 1fr))' }}>
+            <div style={{ marginTop: 14, display: 'grid', gap: 10, gridTemplateColumns: 'repeat(auto-fit, minmax(260px, 1fr))' }}>
               <div style={{ padding: 12, borderRadius: 12, background: 'var(--academy-surface-2)' }}>
-                <strong style={{ fontSize: 13 }}>En 3 días ({recWa.pendientes.antes_3d})</strong>
-                <ul style={{ margin: '8px 0 0', paddingLeft: 18, fontSize: 12, color: 'var(--academy-muted)' }}>
-                  {(recWa.preview?.antes_3d || []).map((x) => (
-                    <li key={x.id_pago} style={{ marginBottom: 4 }}>
-                      {x.alumno}
-                      {x.wa ? (
-                        <a href={x.wa} target="_blank" rel="noreferrer" style={{ marginLeft: 6, fontWeight: 700 }}>
-                          WA
-                        </a>
-                      ) : ' · sin teléfono'}
-                    </li>
-                  ))}
-                </ul>
+                <strong style={{ fontSize: 13 }}>Vence en 3 días ({recWa.pendientes?.antes_3d ?? 0})</strong>
+                {(recWa.pendientes?.antes_3d ?? 0) === 0 ? (
+                  <p style={{ fontSize: 12, color: 'var(--academy-muted)', marginTop: 8 }}>Nadie por ahora.</p>
+                ) : (
+                  <ul style={{ margin: '8px 0 0', padding: 0, listStyle: 'none', fontSize: 12 }}>
+                    {(recWa.preview?.antes_3d || []).map((x) => (
+                      <li key={x.id_pago} style={{ marginBottom: 8, display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
+                        <span style={{ color: 'var(--academy-muted)' }}>{x.alumno}</span>
+                        {x.wa ? (
+                          <a href={x.wa} target="_blank" rel="noreferrer" className="ios-btn ios-btn-primary" style={{ height: 30, padding: '0 10px', fontSize: 12 }}>
+                            Enviar
+                          </a>
+                        ) : (
+                          <span style={{ color: '#b45309', fontSize: 11 }}>Sin teléfono</span>
+                        )}
+                      </li>
+                    ))}
+                  </ul>
+                )}
               </div>
               <div style={{ padding: 12, borderRadius: 12, background: 'var(--academy-surface-2)' }}>
-                <strong style={{ fontSize: 13 }}>Vence hoy ({recWa.pendientes.dia_vence})</strong>
-                <ul style={{ margin: '8px 0 0', paddingLeft: 18, fontSize: 12, color: 'var(--academy-muted)' }}>
-                  {(recWa.preview?.dia_vence || []).map((x) => (
-                    <li key={x.id_pago} style={{ marginBottom: 4 }}>
-                      {x.alumno}
-                      {x.wa ? (
-                        <a href={x.wa} target="_blank" rel="noreferrer" style={{ marginLeft: 6, fontWeight: 700 }}>
-                          WA
-                        </a>
-                      ) : ' · sin teléfono'}
-                    </li>
-                  ))}
-                </ul>
+                <strong style={{ fontSize: 13 }}>Vence hoy ({recWa.pendientes?.dia_vence ?? 0})</strong>
+                {(recWa.pendientes?.dia_vence ?? 0) === 0 ? (
+                  <p style={{ fontSize: 12, color: 'var(--academy-muted)', marginTop: 8 }}>Nadie por hoy.</p>
+                ) : (
+                  <ul style={{ margin: '8px 0 0', padding: 0, listStyle: 'none', fontSize: 12 }}>
+                    {(recWa.preview?.dia_vence || []).map((x) => (
+                      <li key={x.id_pago} style={{ marginBottom: 8, display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
+                        <span style={{ color: 'var(--academy-muted)' }}>{x.alumno}</span>
+                        {x.wa ? (
+                          <a href={x.wa} target="_blank" rel="noreferrer" className="ios-btn ios-btn-primary" style={{ height: 30, padding: '0 10px', fontSize: 12 }}>
+                            Enviar
+                          </a>
+                        ) : (
+                          <span style={{ color: '#b45309', fontSize: 11 }}>Sin teléfono</span>
+                        )}
+                      </li>
+                    ))}
+                  </ul>
+                )}
               </div>
             </div>
           ) : null}
@@ -859,16 +854,16 @@ export default function PagosPage() {
           <StatMini label="Alumnos (cobros)" valor={alumnosDisciplina.length} color="#E53935" icon="school" />
         </div>
 
-        {proximosVencer.length > 0 && (
+        {proximosDisciplina.length > 0 && (
           <div
             className="ios-form-section"
             style={{ marginBottom: 16, background: 'rgba(245,158,11,0.06)', border: '1px solid rgba(245,158,11,0.28)' }}
           >
             <p className="ios-form-section-title" style={{ paddingTop: 4 }}>
-              Próximos vencimientos de mensualidad ({proximosVencer.length} · {DIAS_VENCE_MENSUALIDAD_PRONTO} días)
+              Próximos vencimientos · {disciplina.nombre} ({proximosDisciplina.length} · {DIAS_VENCE_MENSUALIDAD_PRONTO} días)
             </p>
             <div style={{ padding: '4px 0 12px', display: 'flex', flexDirection: 'column', gap: 8 }}>
-              {proximosVencer.slice(0, 12).map((pv) => {
+              {proximosDisciplina.slice(0, 12).map((pv) => {
                 const al = pv.alumno
                 const nom = al ? `${al.apellidos ?? ''}, ${al.nombres ?? ''}`.trim() || 'Alumno' : '—'
                 const monto = parseFloat(pv.monto_final || pv.monto)
@@ -886,9 +881,9 @@ export default function PagosPage() {
                   </div>
                 )
               })}
-              {proximosVencer.length > 12 ? (
+              {proximosDisciplina.length > 12 ? (
                 <p style={{ fontSize: 12, color: 'var(--label3)', paddingLeft: 2 }}>
-                  Hay {proximosVencer.length - 12} movimientos más en «Pendientes».
+                  Hay {proximosDisciplina.length - 12} movimientos más en «Pendientes».
                 </p>
               ) : null}
             </div>
@@ -927,7 +922,13 @@ export default function PagosPage() {
               <p style={{ fontSize: 15, color: 'var(--label2)', fontWeight: 500 }}>
                 {search
                   ? 'No hay pagos que coincidan con la búsqueda'
-                  : 'No hay registros con este filtro'}
+                  : filtro !== 'todos' && pagosDisciplina.length > 0
+                    ? 'No hay registros con este filtro. Prueba «Todos».'
+                    : pagosDisciplina.length === 0 && hayCobrosEnOtraDisciplina
+                      ? `Los cobros de ${disciplina.nombre} aparecen aquí. Hay movimientos registrados con plan de otra disciplina — cambia la pestaña arriba (ej. MMA).`
+                      : pagosDisciplina.length === 0
+                        ? `Aún no hay cobros de ${disciplina.nombre}.`
+                        : 'No hay registros con este filtro'}
               </p>
             </div>
           ) : (

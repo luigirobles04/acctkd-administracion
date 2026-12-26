@@ -14,7 +14,7 @@ import { montoPensionAlumno, tienePensionEspecial, talleresActivos } from '@/lib
 import { listarProgramas } from '@/lib/services/programa.service'
 import AlumnoAvatar from '@/components/alumnos/AlumnoAvatar'
 import { useDisciplina } from '@/lib/academia/useDisciplina'
-import { alumnoEnDisciplina, hrefDisciplina, matriculaDeDisciplina, montoDisciplina } from '@/lib/academia/disciplina'
+import { alumnosActivosDeDisciplina, hrefDisciplina, matriculaDeDisciplina, montoDisciplina } from '@/lib/academia/disciplina'
 
 const ESTADOS = [
   { id: null,         label: 'Todos',      color: 'var(--label)' },
@@ -102,8 +102,8 @@ export default function AlumnosPage() {
   }, [])
 
   const deDisciplina = useMemo(
-    () => alumnos.filter((a) => alumnoEnDisciplina(a, disciplina.codigo) || (disciplina.principal && talleresActivos(a).length === 0)),
-    [alumnos, disciplina],
+    () => alumnosActivosDeDisciplina(alumnos, disciplina.codigo),
+    [alumnos, disciplina.codigo],
   )
 
   const filtrados = useMemo(() => {

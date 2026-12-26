@@ -1,5 +1,5 @@
 'use client'
-import { useEffect, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { useParams, useRouter } from 'next/navigation'
 import AdminLayout from '@/components/layout/AdminLayout'
 import AlumnoFormSheet from '@/components/alumnos/AlumnoFormSheet'
@@ -25,7 +25,13 @@ import { SkeletonList } from '@/components/ui/Skeleton'
 import AlumnoFotoEditor from '@/components/alumnos/AlumnoFotoEditor'
 import PensionAlumnoEditor from '@/components/alumnos/PensionAlumnoEditor'
 import { montoPensionAlumno } from '@/lib/academia/pension'
-import { alumnoEnDisciplina } from '@/lib/academia/disciplina'
+import {
+  alumnoEnDisciplina,
+  matriculaDeDisciplina,
+  montoDisciplina,
+  pagoEsDeDisciplina,
+} from '@/lib/academia/disciplina'
+import { useDisciplina } from '@/lib/academia/useDisciplina'
 
 export default function AlumnoDetallePage() {
   const { id } = useParams()
@@ -46,6 +52,7 @@ export default function AlumnoDetallePage() {
   const [tallerNuevo, setTallerNuevo] = useState('')
   const [turnoNuevo, setTurnoNuevo] = useState('')
   const [montoNuevo, setMontoNuevo] = useState('')
+  const disciplina = useDisciplina()
 
   async function cargar() {
     setLoading(true)
@@ -197,12 +204,28 @@ export default function AlumnoDetallePage() {
     ? asistencia.porcentaje
     : 0
 
+  const pagosDisciplina = useMemo(
+    () => (pagos || []).filter((p) => pagoEsDeDisciplina(p, disciplina.codigo, catalogos.planes)),
+    [pagos, disciplina.codigo, catalogos.planes],
+  )
+  const matriculaActiva = alumno ? matriculaDeDisciplina(alumno, disciplina.codigo) : null
+  const inscritoEnDisciplina = alumno
+    ? disciplina.codigo === 'taekwondo'
+      ? alumnoEnDisciplina(alumno, 'taekwondo') || talleresActivos(alumno).length === 0
+      : Boolean(matriculaActiva)
+    : false
+  const planVista = matriculaActiva?.plan?.nombre || (disciplina.principal && inscritoEnDisciplina ? alumno?.plan?.nombre : null)
+  const turnoVista = matriculaActiva?.turno || (disciplina.codigo === 'taekwondo' ? alumno?.turno : null)
+  const pensionVista = inscritoEnDisciplina
+    ? montoDisciplina(alumno, disciplina.codigo) || (disciplina.principal ? montoPensionAlumno(alumno) : 0)
+    : null
+
   const fichaSecciones = [
     { id: 'info',       l: 'Información',  i: 'info' },
     { id: 'apoderado',  l: 'Apoderado',    i: 'family_restroom' },
     { id: 'medico',     l: 'Médico',       i: 'medical_information' },
     { id: 'asistencia', l: `Asistencia (${pctAsist}%)`, i: 'fact_check' },
-    { id: 'pagos',      l: `Pagos (${pagos.length})`, i: 'payments' },
+    { id: 'pagos',      l: `Pagos (${pagosDisciplina.length})`, i: 'payments' },
     ...(alumno && alumnoEnDisciplina(alumno, 'taekwondo') ? [{ id: 'grados', l: `Grados (${historial.length})`, i: 'workspace_premium' }] : []),
     { id: 'estado',     l: 'Acciones',     i: 'tune' },
   ]
@@ -258,13 +281,23 @@ export default function AlumnoDetallePage() {
                 {edad !== null && <span className="ios-caption">{edad} años</span>}
                 {alumno.dni && <span className="ios-caption">DNI · {alumno.dni}</span>}
               </div>
+              <div style={{ marginTop: 6 }}>
+                <span className="ios-badge badge-gray" style={{ fontSize: 11, fontWeight: 700 }}>Vista: {disciplina.nombre}</span>
+                {!inscritoEnDisciplina ? (
+                  <span style={{ display: 'block', marginTop: 6, fontSize: 12, color: '#b45309', fontWeight: 600 }}>
+                    No inscrito en {disciplina.nombre} — cambia la pestaña arriba para ver MMA u otra disciplina.
+                  </span>
+                ) : null}
+              </div>
               <div className="ios-hstack" style={{ gap: 14, marginTop: 10, color: 'var(--label3)', fontSize: 13, flexWrap: 'wrap' }}>
-                {alumno.plan && (
-                  <span><span className="material-symbols-rounded" style={{ fontSize: 14, verticalAlign: 'text-bottom' }}>event</span> {alumno.plan.nombre}</span>
+                {planVista && (
+                  <span><span className="material-symbols-rounded" style={{ fontSize: 14, verticalAlign: 'text-bottom' }}>event</span> {planVista}</span>
                 )}
-                <span><span className="material-symbols-rounded" style={{ fontSize: 14, verticalAlign: 'text-bottom' }}>payments</span> Pensión {formatMoney(montoPensionAlumno(alumno))}</span>
-                {alumno.turno && (
-                  <span><span className="material-symbols-rounded" style={{ fontSize: 14, verticalAlign: 'text-bottom' }}>schedule</span> {alumno.turno.nombre}</span>
+                {pensionVista != null && pensionVista > 0 && (
+                  <span><span className="material-symbols-rounded" style={{ fontSize: 14, verticalAlign: 'text-bottom' }}>payments</span> Pensión {formatMoney(pensionVista)}</span>
+                )}
+                {turnoVista && (
+                  <span><span className="material-symbols-rounded" style={{ fontSize: 14, verticalAlign: 'text-bottom' }}>schedule</span> {turnoVista.nombre}</span>
                 )}
                 {alumno.fecha_ingreso && (
                   <span><span className="material-symbols-rounded" style={{ fontSize: 14, verticalAlign: 'text-bottom' }}>login</span> Ingreso: {formatFecha(alumno.fecha_ingreso)}</span>
@@ -571,9 +604,23 @@ export default function AlumnoDetallePage() {
 
         {tab === 'pagos' && (
           <>
-          <PensionAlumnoEditor key={`${alumno.id_alumno}-${alumno.monto_mensualidad ?? 'plan'}`} alumno={alumno} onSaved={() => cargar()} />
-          <Section titulo="Pagos y mensualidades">
-            {pagos.length === 0 ? <EmptyMsg texto="Sin pagos registrados aún." /> : pagos.map(p => (
+          {inscritoEnDisciplina ? (
+            <PensionAlumnoEditor key={`${alumno.id_alumno}-${disciplina.codigo}-${alumno.monto_mensualidad ?? 'plan'}`} alumno={alumno} onSaved={() => cargar()} />
+          ) : (
+            <div className="academy-card" style={{ marginBottom: 14, padding: 14, fontSize: 13, color: 'var(--label2)' }}>
+              Los cobros de {disciplina.nombre} solo se muestran si el alumno está inscrito en esa disciplina.
+            </div>
+          )}
+          <Section titulo={`Pagos y mensualidades · ${disciplina.nombre}`}>
+            {pagosDisciplina.length === 0 ? (
+              <EmptyMsg
+                texto={
+                  pagos.length > 0
+                    ? `Sin pagos de ${disciplina.nombre}. Hay cobros en otra disciplina — cambia la pestaña superior.`
+                    : 'Sin pagos registrados aún.'
+                }
+              />
+            ) : pagosDisciplina.map(p => (
               <div key={p.id_pago} className="ios-form-row" style={{ flexDirection: 'column', alignItems: 'stretch', gap: 6, minHeight: 72, paddingTop: 10, paddingBottom: 10 }}>
                 <div className="ios-hstack" style={{ justifyContent: 'space-between', alignItems: 'flex-start', gap: 10 }}>
                   <div style={{ minWidth: 0 }}>

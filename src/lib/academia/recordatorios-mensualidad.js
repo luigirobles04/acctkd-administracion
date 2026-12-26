@@ -77,6 +77,16 @@ export async function ejecutarRecordatoriosMensualidad(sb, {
     detalle: [],
   }
 
+  const modoApi = process.env.RECORDATORIOS_WA_MODO === 'api' && whatsappEnvioConfigurado()
+  if (!modoApi) {
+    for (const { tipo } of TIPOS_RECORDATORIO) {
+      const cuotas = await listarCuotasParaRecordatorio(sb, { hoyIso, tipo })
+      resumen.manual += cuotas.length
+      resumen.detalle.push({ tipo, pendientes: cuotas.length, modo: 'enlaces_wa' })
+    }
+    return resumen
+  }
+
   const enabled = process.env.RECORDATORIOS_WA_ENABLED !== '0'
   if (!enabled) {
     resumen.omitidos += 1

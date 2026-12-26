@@ -81,6 +81,19 @@ export function alumnoEnDisciplina(alumno, codigo) {
   return talleresActivos(alumno).some((m) => m.programa?.codigo === codigo)
 }
 
+/** Alumnos activos visibles en una disciplina (TKD incluye legacy sin matrícula explícita). */
+export function alumnosActivosDeDisciplina(lista, codigo) {
+  const activos = lista || []
+  if (codigo === 'taekwondo') {
+    return activos.filter((a) => alumnoEnDisciplina(a, 'taekwondo') || talleresActivos(a).length === 0)
+  }
+  return activos.filter((a) => alumnoEnDisciplina(a, codigo))
+}
+
+export function idsAlumnosDisciplina(lista, codigo) {
+  return new Set(alumnosActivosDeDisciplina(lista, codigo).map((a) => a.id_alumno))
+}
+
 export function matriculaDeDisciplina(alumno, codigo) {
   return talleresActivos(alumno).find((m) => m.programa?.codigo === codigo) || null
 }

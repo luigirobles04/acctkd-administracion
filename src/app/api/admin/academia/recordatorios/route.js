@@ -5,11 +5,12 @@ import {
   ejecutarRecordatoriosMensualidad,
   listarCuotasParaRecordatorio,
 } from '@/lib/academia/recordatorios-mensualidad'
-import { whatsappEnvioConfigurado } from '@/lib/academia/whatsapp-envio'
 import { waLink, formatFecha } from '@/lib/utils/format'
 import { mensajeRecordatorioMensualidad, telefonoWhatsAppAlumno } from '@/lib/academia/whatsapp-mensajes'
 import { labelPeriodoPago } from '@/lib/academia/periodo-pago'
 import { saldoCuota } from '@/lib/academia/pago-cuota'
+import { idsAlumnosDisciplina } from '@/lib/academia/disciplina'
+import { listarAlumnos } from '@/lib/services/alumno.service'
 
 export const dynamic = 'force-dynamic'
 
@@ -25,8 +26,12 @@ export async function GET(request) {
     const sb = getSupabaseAdmin()
     const hoy = hoyIso()
     const academiaNombre = process.env.NEXT_PUBLIC_ACADEMIA_NOMBRE || 'ACCTKD'
+    const codigoDisc = new URL(request.url).searchParams.get('d') || 'taekwondo'
+    const alumnos = await listarAlumnos().catch(() => [])
+    const idsDisciplina = idsAlumnosDisciplina(alumnos, codigoDisc)
+    const filtrarDisc = (lista) => (lista || []).filter((p) => idsDisciplina.has(p.id_alumno))
 
-    const [t3, hoyVence, ultimos] = await Promise.all([
+    const [t3Raw, hoyRaw, ultimosRes] = await Promise.all([
       listarCuotasParaRecordatorio(sb, { hoyIso: hoy, tipo: 'antes_3d' }),
       listarCuotasParaRecordatorio(sb, { hoyIso: hoy, tipo: 'dia_vence' }),
       sb
@@ -34,11 +39,15 @@ export async function GET(request) {
         .select('id_recordatorio, id_pago, tipo, estado, telefono, created_at, error')
         .gte('created_at', `${hoy}T00:00:00`)
         .order('created_at', { ascending: false })
-        .limit(50),
+        .limit(50)
+        .then((r) => r)
+        .catch(() => ({ data: [], error: null })),
     ])
+    const t3 = filtrarDisc(t3Raw)
+    const hoyVence = filtrarDisc(hoyRaw)
 
     const preview = async (lista, tipo) =>
-      lista.slice(0, 8).map((p) => {
+      lista.slice(0, 12).map((p) => {
         const alumno = p.alumno
         const tel = telefonoWhatsAppAlumno(alumno)
         const mensaje = mensajeRecordatorioMensualidad({
@@ -58,7 +67,7 @@ export async function GET(request) {
       })
 
     return NextResponse.json({
-      apiConfigurada: whatsappEnvioConfigurado(),
+      modo: 'enlaces_wa',
       hoy,
       pendientes: {
         antes_3d: t3.length,
@@ -68,7 +77,7 @@ export async function GET(request) {
         antes_3d: await preview(t3, 'antes_3d'),
         dia_vence: await preview(hoyVence, 'dia_vence'),
       },
-      logHoy: ultimos.data || [],
+      logHoy: ultimosRes?.data || [],
     })
   } catch (e) {
     return NextResponse.json({ error: e.message || 'Error' }, { status: 500 })
