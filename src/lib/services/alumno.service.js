@@ -20,7 +20,7 @@ async function assertDniAlumnoUnico(dni, idAlumnoIgnorar = null) {
   if (error) throw error
   if (data?.id_alumno) {
     throw new Error(
-      `Ya hay un alumno activo con DNI ${norm}: ${data.apellidos}, ${data.nombres}. Edita ese registro en lugar de crear otro.`,
+      `Ya hay un alumno con DNI ${norm} (${data.apellidos}, ${data.nombres}). En «Nuevo alumno» usa Buscar por DNI y agrega la disciplina.`,
     )
   }
   return norm
@@ -38,6 +38,53 @@ export async function alumnoPorDni(dni) {
   if (error) throw error
   return data
 }
+
+/** Ficha completa por DNI (para inscribir en otra disciplina sin duplicar). */
+export async function obtenerAlumnoPorDni(dni) {
+  const resumen = await alumnoPorDni(dni)
+  if (!resumen?.id_alumno) return null
+  return obtenerAlumno(resumen.id_alumno)
+}
+
+export async function apoderadoPorDni(dni) {
+  const norm = normalizarDni(dni)
+  if (!norm) return null
+  const { data, error } = await sb().from('apoderado').select('*').eq('dni', norm).maybeSingle()
+  if (error) throw error
+  return data
+}
+
+function rellenarFormularioDesdeAlumno(alumno) {
+  if (!alumno) return {}
+  return {
+    nombres: alumno.nombres || '',
+    apellidos: alumno.apellidos || '',
+    dni: alumno.dni || '',
+    fecha_nacimiento: alumno.fecha_nacimiento || '',
+    sexo: alumno.sexo || 'M',
+    telefono: alumno.telefono || '',
+    correo: alumno.correo || '',
+    direccion: alumno.direccion || '',
+    estado: alumno.estado || 'activo',
+    fecha_ingreso: alumno.fecha_ingreso || '',
+    id_grado_actual: alumno.id_grado_actual != null ? String(alumno.id_grado_actual) : '',
+    apo_nombres: alumno.apoderado?.nombres || '',
+    apo_apellidos: alumno.apoderado?.apellidos || '',
+    apo_dni: alumno.apoderado?.dni || '',
+    apo_telefono: alumno.apoderado?.telefono || '',
+    apo_correo: alumno.apoderado?.correo || '',
+    apo_relacion: alumno.apoderado?.relacion || 'Padre',
+    tipo_sangre: alumno.tipo_sangre || '',
+    alergias: alumno.alergias || '',
+    condicion_medica: alumno.condicion_medica || '',
+    seguro_medico: alumno.seguro_medico || '',
+    contacto_emergencia_nombre: alumno.contacto_emergencia_nombre || '',
+    contacto_emergencia_telefono: alumno.contacto_emergencia_telefono || '',
+    observaciones: alumno.observaciones || '',
+  }
+}
+
+export { rellenarFormularioDesdeAlumno }
 
 const SELECT_COMPLETO = `
   *,

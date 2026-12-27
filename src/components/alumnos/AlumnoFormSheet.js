@@ -4,6 +4,9 @@ import {
   crearAlumno,
   actualizarAlumno,
   guardarApoderadoParaAlumno,
+  obtenerAlumnoPorDni,
+  apoderadoPorDni,
+  rellenarFormularioDesdeAlumno,
 } from '@/lib/services/alumno.service'
 import AlumnoFotoEditor from '@/components/alumnos/AlumnoFotoEditor'
 import CinturonPicker from '@/components/alumnos/CinturonPicker'
@@ -73,6 +76,9 @@ export default function AlumnoFormSheet({
   const [fotoPendiente, setFotoPendiente] = useState(null)
   const [fotoPreview, setFotoPreview] = useState(null)
   const [inscripciones, setInscripciones] = useState(() => filasInscripcionIniciales(alumnoExistente, programas))
+  const [alumnoVinculado, setAlumnoVinculado] = useState(null)
+  const [dniSinFicha, setDniSinFicha] = useState(false)
+  const [buscandoDni, setBuscandoDni] = useState(false)
 
   const [form, setForm] = useState(() => ({
     // Alumno
@@ -164,6 +170,71 @@ export default function AlumnoFormSheet({
     return programas.find((p) => String(p.id_programa) === String(fila.id_programa))
   }
 
+  const idAlumnoObjetivo = editando ? alumnoExistente?.id_alumno : alumnoVinculado?.id_alumno
+
+  async function buscarAlumnoPorDni() {
+    const dniLimpio = String(form.dni || '').replace(/\D/g, '')
+    if (dniLimpio.length < 6) {
+      setError('Escribe el DNI del alumno (mínimo 6 dígitos) y pulsa Buscar.')
+      setTab('alumno')
+      return
+    }
+    setBuscandoDni(true)
+    setError(null)
+    try {
+      const full = await obtenerAlumnoPorDni(dniLimpio)
+      if (!full) {
+        setAlumnoVinculado(null)
+        setDniSinFicha(true)
+        setForm((p) => ({ ...p, dni: dniLimpio }))
+        return
+      }
+      setDniSinFicha(false)
+      setAlumnoVinculado(full)
+      setForm((p) => ({ ...p, ...rellenarFormularioDesdeAlumno(full) }))
+      setFotoAlumno(full.foto_url || null)
+      setInscripciones(() => {
+        const base = filasInscripcionIniciales(full, programas)
+        const codigo = leerDisciplinaActiva()
+        const prog = programas.find((p) => p.codigo === codigo)
+        if (prog && !base.some((f) => String(f.id_programa) === String(prog.id_programa))) {
+          base.push({
+            key: `new-${Date.now()}`,
+            id_programa: String(prog.id_programa),
+            id_plan: '',
+            id_turno: '',
+            monto: '',
+          })
+        }
+        return base
+      })
+      setTab('disciplinas')
+    } catch (err) {
+      setError(err.message || 'No se pudo buscar por DNI')
+    } finally {
+      setBuscandoDni(false)
+    }
+  }
+
+  async function buscarApoderadoPorDni() {
+    const apoDni = String(form.apo_dni || '').replace(/\D/g, '')
+    if (apoDni.length < 6) return
+    try {
+      const apo = await apoderadoPorDni(apoDni)
+      if (!apo) return
+      setForm((p) => ({
+        ...p,
+        apo_nombres: apo.nombres || p.apo_nombres,
+        apo_apellidos: apo.apellidos || p.apo_apellidos,
+        apo_telefono: apo.telefono || p.apo_telefono,
+        apo_correo: apo.correo || p.apo_correo,
+        apo_relacion: apo.relacion || p.apo_relacion,
+      }))
+    } catch {
+      /* ignore */
+    }
+  }
+
   async function handleSubmit(e) {
     e?.preventDefault()
     setError(null)
@@ -248,15 +319,15 @@ export default function AlumnoFormSheet({
         }
       }
 
-      if (editando) {
-        await actualizarAlumno(alumnoExistente.id_alumno, alumno)
-        await aplicarInscripciones(alumnoExistente.id_alumno)
+      if (idAlumnoObjetivo) {
+        const idApo =
+          editando
+            ? alumnoExistente.id_apoderado
+            : alumnoVinculado?.id_apoderado
+        await actualizarAlumno(idAlumnoObjetivo, alumno)
+        await aplicarInscripciones(idAlumnoObjetivo)
         if (apoderado) {
-          await guardarApoderadoParaAlumno(
-            alumnoExistente.id_alumno,
-            apoderado,
-            alumnoExistente.id_apoderado || null,
-          )
+          await guardarApoderadoParaAlumno(idAlumnoObjetivo, apoderado, idApo || null)
         }
       } else {
         const creado = await crearAlumno({ alumno, apoderado })
@@ -292,10 +363,12 @@ export default function AlumnoFormSheet({
         }}>
           <div>
             <h2 style={{ fontSize: 20, fontWeight: 700, letterSpacing: -0.4 }}>
-              {editando ? 'Editar alumno' : 'Nuevo alumno'}
+              {editando ? 'Editar alumno' : alumnoVinculado ? 'Inscribir en otra disciplina' : 'Nuevo alumno'}
             </h2>
             <p style={{ fontSize: 12, color: 'var(--label3)', marginTop: 2 }}>
-              {editando ? form.nombres + ' ' + form.apellidos : 'Completa la ficha del alumno'}
+              {editando || alumnoVinculado
+                ? `${form.apellidos} ${form.nombres}`.trim()
+                : 'Busca por DNI si ya está en la academia'}
             </p>
           </div>
           <button onClick={onClose} style={{
@@ -351,12 +424,47 @@ export default function AlumnoFormSheet({
                   />
                 </div>
               </Section>
+              <Section titulo="Buscar por DNI">
+                <p style={{ fontSize: 12, color: 'var(--label3)', padding: '8px 16px 0', lineHeight: 1.45 }}>
+                  Si el niño ya existe (otra disciplina), busca aquí y solo agrega el taller. El apoderado puede tener varios hijos con su mismo DNI en la pestaña Apoderado.
+                </p>
+                <div style={{ display: 'flex', gap: 8, padding: '10px 16px', alignItems: 'center', flexWrap: 'wrap' }}>
+                  <input
+                    value={form.dni}
+                    onChange={(e) => {
+                      set('dni', e.target.value)
+                      setAlumnoVinculado(null)
+                      setDniSinFicha(false)
+                    }}
+                    inputMode="numeric"
+                    maxLength={15}
+                    placeholder="DNI del alumno"
+                    style={{ flex: '1 1 160px', height: 40, borderRadius: 10, border: '1px solid var(--separator)', padding: '0 10px' }}
+                  />
+                  <button
+                    type="button"
+                    className="ios-btn ios-btn-primary"
+                    style={{ height: 40, padding: '0 14px' }}
+                    disabled={buscandoDni}
+                    onClick={buscarAlumnoPorDni}
+                  >
+                    {buscandoDni ? 'Buscando…' : 'Buscar'}
+                  </button>
+                </div>
+                {alumnoVinculado ? (
+                  <p style={{ fontSize: 12, color: '#15803d', fontWeight: 600, padding: '0 16px 10px' }}>
+                    Ficha encontrada — ve a Disciplinas y guarda.
+                  </p>
+                ) : null}
+                {dniSinFicha ? (
+                  <p style={{ fontSize: 12, color: 'var(--label2)', padding: '0 16px 10px' }}>
+                    No hay alumno con ese DNI. Completa los datos para un registro nuevo.
+                  </p>
+                ) : null}
+              </Section>
               <Section titulo="Datos personales">
                 <Row label="Nombres *"><input value={form.nombres} onChange={e => set('nombres', e.target.value)} required autoFocus /></Row>
                 <Row label="Apellidos *"><input value={form.apellidos} onChange={e => set('apellidos', e.target.value)} required /></Row>
-                <Row label="DNI *">
-                  <input value={form.dni} onChange={e => set('dni', e.target.value)} inputMode="numeric" maxLength={15} required placeholder="Obligatorio · no repetir alumnos" />
-                </Row>
                 <Row label="Fecha nac."><input type="date" value={form.fecha_nacimiento} onChange={e => set('fecha_nacimiento', e.target.value)} /></Row>
                 <Row label="Sexo">
                   <select value={form.sexo} onChange={e => set('sexo', e.target.value)}>
@@ -515,13 +623,24 @@ export default function AlumnoFormSheet({
             {tab === 'apoderado' && (
               <Section titulo="Datos del apoderado (opcional si es mayor de edad)">
                 <div style={{ padding: '10px 16px 4px', fontSize: 12, color: 'var(--label3)', lineHeight: 1.45 }}>
-                  El mismo apoderado aplica para todas las disciplinas del alumno. Si el DNI ya existe, se reutiliza el registro.
+                  Un apoderado (mismo DNI) puede tener varios hijos. Busca su DNI y se cargan nombre y teléfono.
+                </div>
+                <div style={{ display: 'flex', gap: 8, padding: '6px 16px 10px', alignItems: 'center', flexWrap: 'wrap' }}>
+                  <input
+                    value={form.apo_dni}
+                    onChange={(e) => set('apo_dni', e.target.value)}
+                    onBlur={buscarApoderadoPorDni}
+                    inputMode="numeric"
+                    maxLength={15}
+                    placeholder="DNI del apoderado"
+                    style={{ flex: '1 1 160px', height: 40, borderRadius: 10, border: '1px solid var(--separator)', padding: '0 10px' }}
+                  />
+                  <button type="button" className="ios-chip" onClick={buscarApoderadoPorDni}>
+                    Buscar apoderado
+                  </button>
                 </div>
                 <Row label="Nombres"><input value={form.apo_nombres} onChange={e => set('apo_nombres', e.target.value)} /></Row>
                 <Row label="Apellidos"><input value={form.apo_apellidos} onChange={e => set('apo_apellidos', e.target.value)} /></Row>
-                <Row label="DNI apoderado *">
-                  <input value={form.apo_dni} onChange={e => set('apo_dni', e.target.value)} inputMode="numeric" maxLength={15} placeholder="Identificador único del apoderado" />
-                </Row>
                 <Row label="Teléfono"><input type="tel" value={form.apo_telefono} onChange={e => set('apo_telefono', e.target.value)} /></Row>
                 <Row label="Correo"><input type="email" value={form.apo_correo} onChange={e => set('apo_correo', e.target.value)} /></Row>
                 <Row label="Relación">
@@ -583,7 +702,13 @@ export default function AlumnoFormSheet({
               Cancelar
             </button>
             <button type="submit" disabled={saving} className="ios-btn ios-btn-primary" style={{ flex: 2, height: 46 }}>
-              {saving ? 'Guardando...' : (editando ? 'Guardar cambios' : 'Registrar alumno')}
+              {saving
+                ? 'Guardando...'
+                : editando
+                  ? 'Guardar cambios'
+                  : alumnoVinculado
+                    ? 'Guardar disciplinas'
+                    : 'Registrar alumno'}
             </button>
           </div>
         </form>
