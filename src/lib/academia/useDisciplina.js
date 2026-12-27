@@ -8,7 +8,10 @@ import { useDisciplinasCatalogo } from '@/lib/academia/useDisciplinasCatalogo'
 export function useDisciplina() {
   const pathname = usePathname()
   const { disciplinas } = useDisciplinasCatalogo()
-  const [codigo, setCodigo] = useState('taekwondo')
+  const [codigo, setCodigo] = useState(() => {
+    if (typeof window === 'undefined') return 'taekwondo'
+    return leerDisciplinaActiva()
+  })
 
   useEffect(() => {
     const sync = (ev) => {

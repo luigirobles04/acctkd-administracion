@@ -1,6 +1,14 @@
 'use client'
 
+import { useEffect } from 'react'
+import { mensajeEsChunkLoadError, reintentarAdminTrasError } from '@/lib/academia/chunk-load-recovery'
+
 export default function AdminError({ error, reset }) {
+  useEffect(() => {
+    if (mensajeEsChunkLoadError(error?.message)) {
+      reintentarAdminTrasError(error, reset)
+    }
+  }, [error, reset])
   return (
     <div
       style={{
@@ -27,7 +35,12 @@ export default function AdminError({ error, reset }) {
         </pre>
       ) : null}
       <div style={{ display: 'flex', gap: 10, marginTop: 8, flexWrap: 'wrap', justifyContent: 'center' }}>
-        <button type="button" className="ios-btn ios-btn-primary" style={{ height: 42, padding: '0 20px' }} onClick={() => reset()}>
+        <button
+          type="button"
+          className="ios-btn ios-btn-primary"
+          style={{ height: 42, padding: '0 20px' }}
+          onClick={() => reintentarAdminTrasError(error, reset)}
+        >
           Reintentar
         </button>
         <button

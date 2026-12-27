@@ -26,7 +26,6 @@ import {
 } from '@/lib/academia/disciplina'
 import { listarProgramas } from '@/lib/services/programa.service'
 import { obtenerNumeroRecibo, asegurarNumeroRecibo } from '@/lib/academia/recibo.service'
-import { generarReciboPdf } from '@/lib/academia/recibo-pdf'
 import ReciboPreview from '@/components/pagos/ReciboPreview'
 import { adminFetch } from '@/lib/admin-client'
 import { labelPeriodoPago, periodoMesCalendario } from '@/lib/academia/periodo-pago'
@@ -1676,6 +1675,7 @@ export default function PagosPage() {
                 onClick={async () => {
                   setReciboPdfSaving(true)
                   try {
+                    const { generarReciboPdf } = await import('@/lib/academia/recibo-pdf')
                     await generarReciboPdf(reciboListo, {
                       academiaNombre,
                       element: reciboPreviewRef.current,

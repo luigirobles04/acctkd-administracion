@@ -32,6 +32,7 @@ import { registerServiceWorker } from '@/lib/offline/queue'
 import { hrefDisciplina, inicioDisciplina } from '@/lib/academia/disciplina'
 import { useDisciplina } from '@/lib/academia/useDisciplina'
 import { useAcademiaRealtime } from '@/lib/academia/useAcademiaRealtime'
+import { useChunkLoadRecovery } from '@/lib/academia/chunk-load-recovery'
 
 const THEME_KEY = 'acctkd_academy_theme'
 const TUTORIAL_KEY = 'acctkd_academy_tutorial_done'
@@ -97,6 +98,8 @@ export default function AcademyAdminLayout({ children, title, subtitle, actions 
   const [installEvent, setInstallEvent] = useState(null)
   const disciplina = useDisciplina()
   const esCampeonato = isAdminCampeonato(user)
+
+  useChunkLoadRecovery()
 
   useAcademiaRealtime(() => {
     window.dispatchEvent(new Event('acctkd-academia-sync'))

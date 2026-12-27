@@ -20,9 +20,23 @@ export function listarDisciplinas() {
   return catalogoRuntime?.length ? catalogoRuntime : DISCIPLINAS
 }
 
+const DISCIPLINA_FALLBACK = {
+  codigo: 'taekwondo',
+  nombre: 'Taekwondo',
+  principal: true,
+  color: '#1a4d8c',
+  usaGrados: true,
+  orden: 0,
+}
+
 export function disciplinaPorCodigo(codigo, lista = null) {
   const src = lista?.length ? lista : listarDisciplinas()
-  return src.find((d) => d.codigo === codigo) || src.find((d) => d.principal) || src[0]
+  return (
+    src.find((d) => d.codigo === codigo)
+    || src.find((d) => d.principal)
+    || src[0]
+    || DISCIPLINA_FALLBACK
+  )
 }
 
 export function leerDisciplinaActiva() {
