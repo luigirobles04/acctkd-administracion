@@ -171,6 +171,12 @@ export default function AlumnoFormSheet({
       setTab('alumno'); setError('Nombres y apellidos son obligatorios')
       return
     }
+    const dniLimpio = String(form.dni || '').replace(/\D/g, '')
+    if (dniLimpio.length < 6) {
+      setTab('alumno')
+      setError('El DNI del alumno es obligatorio (identificador único, mínimo 6 dígitos).')
+      return
+    }
     const filasValidas = inscripciones.filter((f) => f.id_programa)
     if (!filasValidas.length && form.estado !== 'retirado') {
       setTab('disciplinas')
@@ -183,7 +189,7 @@ export default function AlumnoFormSheet({
       const alumno = {
         nombres: form.nombres.trim(),
         apellidos: form.apellidos.trim(),
-        dni: form.dni?.trim() || null,
+        dni: dniLimpio,
         fecha_nacimiento: form.fecha_nacimiento || null,
         sexo: form.sexo || null,
         telefono: form.telefono?.trim() || null,
@@ -202,10 +208,20 @@ export default function AlumnoFormSheet({
         contacto_emergencia_telefono: form.contacto_emergencia_telefono?.trim() || null,
         observaciones: form.observaciones?.trim() || null,
       }
+      if (form.apo_nombres?.trim()) {
+        const apoDni = String(form.apo_dni || '').replace(/\D/g, '')
+        if (apoDni.length < 6) {
+          setTab('apoderado')
+          setError('Si registras apoderado, su DNI es obligatorio (identificador único).')
+          setSaving(false)
+          return
+        }
+      }
+
       const apoderado = form.apo_nombres?.trim() ? {
         nombres: form.apo_nombres.trim(),
         apellidos: form.apo_apellidos?.trim() || '',
-        dni: form.apo_dni?.trim() || null,
+        dni: String(form.apo_dni || '').replace(/\D/g, ''),
         telefono: form.apo_telefono?.trim() || null,
         correo: form.apo_correo?.trim() || null,
         relacion: form.apo_relacion || null,
@@ -338,7 +354,9 @@ export default function AlumnoFormSheet({
               <Section titulo="Datos personales">
                 <Row label="Nombres *"><input value={form.nombres} onChange={e => set('nombres', e.target.value)} required autoFocus /></Row>
                 <Row label="Apellidos *"><input value={form.apellidos} onChange={e => set('apellidos', e.target.value)} required /></Row>
-                <Row label="DNI"><input value={form.dni} onChange={e => set('dni', e.target.value)} inputMode="numeric" maxLength={15} /></Row>
+                <Row label="DNI *">
+                  <input value={form.dni} onChange={e => set('dni', e.target.value)} inputMode="numeric" maxLength={15} required placeholder="Obligatorio · no repetir alumnos" />
+                </Row>
                 <Row label="Fecha nac."><input type="date" value={form.fecha_nacimiento} onChange={e => set('fecha_nacimiento', e.target.value)} /></Row>
                 <Row label="Sexo">
                   <select value={form.sexo} onChange={e => set('sexo', e.target.value)}>
@@ -501,7 +519,9 @@ export default function AlumnoFormSheet({
                 </div>
                 <Row label="Nombres"><input value={form.apo_nombres} onChange={e => set('apo_nombres', e.target.value)} /></Row>
                 <Row label="Apellidos"><input value={form.apo_apellidos} onChange={e => set('apo_apellidos', e.target.value)} /></Row>
-                <Row label="DNI"><input value={form.apo_dni} onChange={e => set('apo_dni', e.target.value)} inputMode="numeric" maxLength={15} /></Row>
+                <Row label="DNI apoderado *">
+                  <input value={form.apo_dni} onChange={e => set('apo_dni', e.target.value)} inputMode="numeric" maxLength={15} placeholder="Identificador único del apoderado" />
+                </Row>
                 <Row label="Teléfono"><input type="tel" value={form.apo_telefono} onChange={e => set('apo_telefono', e.target.value)} /></Row>
                 <Row label="Correo"><input type="email" value={form.apo_correo} onChange={e => set('apo_correo', e.target.value)} /></Row>
                 <Row label="Relación">

@@ -6,6 +6,39 @@ import { montoDisciplina } from '@/lib/academia/disciplina'
 /** Cliente válido para esta capa */
 const sb = () => getSupabase()
 
+export function normalizarDni(dni) {
+  const s = String(dni || '').replace(/\D/g, '')
+  return s.length >= 6 ? s : null
+}
+
+async function assertDniAlumnoUnico(dni, idAlumnoIgnorar = null) {
+  const norm = normalizarDni(dni)
+  if (!norm) return null
+  let q = sb().from('alumno').select('id_alumno, nombres, apellidos, estado').eq('dni', norm).neq('estado', 'retirado')
+  if (idAlumnoIgnorar) q = q.neq('id_alumno', Number(idAlumnoIgnorar))
+  const { data, error } = await q.maybeSingle()
+  if (error) throw error
+  if (data?.id_alumno) {
+    throw new Error(
+      `Ya hay un alumno activo con DNI ${norm}: ${data.apellidos}, ${data.nombres}. Edita ese registro en lugar de crear otro.`,
+    )
+  }
+  return norm
+}
+
+export async function alumnoPorDni(dni) {
+  const norm = normalizarDni(dni)
+  if (!norm) return null
+  const { data, error } = await sb()
+    .from('alumno')
+    .select('id_alumno, nombres, apellidos, estado')
+    .eq('dni', norm)
+    .neq('estado', 'retirado')
+    .maybeSingle()
+  if (error) throw error
+  return data
+}
+
 const SELECT_COMPLETO = `
   *,
   sede:id_sede(id_sede, nombre),
@@ -85,7 +118,7 @@ export async function guardarApoderadoParaAlumno(idAlumno, apoderado, idApoderad
   const patch = {
     nombres: apoderado.nombres.trim(),
     apellidos: apoderado.apellidos?.trim() || '',
-    dni: apoderado.dni?.trim() || null,
+    dni: normalizarDni(apoderado.dni),
     telefono: apoderado.telefono?.trim() || null,
     correo: apoderado.correo?.trim() || null,
     relacion: apoderado.relacion || null,
@@ -127,39 +160,7 @@ export async function guardarApoderadoParaAlumno(idAlumno, apoderado, idApoderad
 }
 
 export async function crearAlumno({ alumno, apoderado }) {
-  let id_apoderado = null
-  if (apoderado && (apoderado.nombres || apoderado.telefono)) {
-    const { data: apo, error: errApo } = await sb()
-      .from('apoderado')
-      .insert({
-        nombres: apoderado.nombres.trim(),
-        apellidos: apoderado.apellidos?.trim() || '',
-        dni: apoderado.dni?.trim() || null,
-        telefono: apoderado.telefono?.trim() || null,
-        correo: apoderado.correo?.trim() || null,
-        relacion: apoderado.relacion || null,
-      })
-      .select()
-      .single()
-    if (errApo) {
-      if (errApo.code === '23505' && apoderado.dni?.trim()) {
-        const { data: dup } = await sb().from('apoderado').select('id_apoderado').eq('dni', apoderado.dni.trim()).maybeSingle()
-        if (!dup?.id_apoderado) throw new Error(mensajeErrorApoderado(errApo))
-        id_apoderado = dup.id_apoderado
-        await actualizarApoderado(id_apoderado, {
-          nombres: apoderado.nombres.trim(),
-          apellidos: apoderado.apellidos?.trim() || '',
-          telefono: apoderado.telefono?.trim() || null,
-          correo: apoderado.correo?.trim() || null,
-          relacion: apoderado.relacion || null,
-        })
-      } else {
-        throw new Error(mensajeErrorApoderado(errApo))
-      }
-    } else {
-      id_apoderado = apo.id_apoderado
-    }
-  }
+  const dniAlumno = await assertDniAlumnoUnico(alumno.dni)
   const codigo = alumno.codigo_alumno || await siguienteCodigoAlumno()
   const estadoAlta = alumno.estado ?? 'prueba'
   let id_sede = alumno.id_sede
@@ -175,14 +176,24 @@ export async function crearAlumno({ alumno, apoderado }) {
   }
   const insert = {
     ...alumno,
+    dni: dniAlumno,
     codigo_alumno: codigo,
-    id_apoderado,
+    id_apoderado: null,
     id_sede,
     estado: estadoAlta,
     ...(estadoAlta === 'prueba' ? { id_grado_actual: null } : {}),
   }
   const { data, error } = await sb().from('alumno').insert(insert).select().single()
-  if (error) throw error
+  if (error) {
+    if (error.code === '23505' && dniAlumno) {
+      throw new Error(`Ya existe un alumno con DNI ${dniAlumno}.`)
+    }
+    throw error
+  }
+
+  if (apoderado && (apoderado.nombres?.trim() || apoderado.telefono?.trim())) {
+    await guardarApoderadoParaAlumno(data.id_alumno, apoderado, null)
+  }
 
   if (data.id_turno || data.id_plan) {
     try {
@@ -244,13 +255,22 @@ export async function crearAlumno({ alumno, apoderado }) {
 }
 
 export async function actualizarAlumno(id, patch) {
+  const body = { ...patch }
+  if (Object.prototype.hasOwnProperty.call(body, 'dni')) {
+    body.dni = await assertDniAlumnoUnico(body.dni, id)
+  }
   const { data, error } = await sb()
     .from('alumno')
-    .update(patch)
+    .update(body)
     .eq('id_alumno', id)
     .select()
     .single()
-  if (error) throw error
+  if (error) {
+    if (error.code === '23505' && body.dni) {
+      throw new Error(`Ya existe un alumno con DNI ${body.dni}.`)
+    }
+    throw error
+  }
   return data
 }
 
