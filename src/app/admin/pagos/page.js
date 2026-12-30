@@ -32,6 +32,7 @@ import { labelPeriodoPago, periodoMesCalendario } from '@/lib/academia/periodo-p
 import { montoAbonado, montoCuota, saldoCuota } from '@/lib/academia/pago-cuota'
 import { useAcademiaRealtime } from '@/lib/academia/useAcademiaRealtime'
 import { mensajeCobroPendiente, telefonoWhatsAppAlumno } from '@/lib/academia/whatsapp-mensajes'
+import { codigoConceptoDesdeTexto } from '@/lib/academia/concepto-pago'
 
 const PRIORIDAD_ESTADO = { vencido: 0, pendiente: 1, parcial: 1, pagado: 2, anulado: 3 }
 
@@ -118,22 +119,8 @@ const METODO_A_CODIGO = {
   tarjeta: 'TARJETA',
 }
 
-/** Mapeo flexible texto libre → fila catalogo concepto_pago */
-function textoConceptoAcodigo(texto) {
-  const s = (texto || '').toLowerCase()
-  if (/mensual/.test(s)) return 'MENSUALIDAD'
-  if (/matricul/.test(s)) return 'MATRICULA'
-  if (/dan/.test(s)) return 'EXAMEN_DAN'
-  if (/kup|\bexam/.test(s)) return 'EXAMEN_KUP'
-  if (/campeonato/.test(s)) return 'CAMPEONATO'
-  if (/uniform|dobok/.test(s)) return 'UNIFORME'
-  if (/protecc/.test(s)) return 'PROTECCIONES'
-  if (/suelt/.test(s)) return 'CLASE_SUELTA'
-  return 'OTRO'
-}
-
 async function idsConceptoMetodoPagos(sb, conceptoTxt, metodoTxt) {
-  const codConc = textoConceptoAcodigo(conceptoTxt)
+  const codConc = codigoConceptoDesdeTexto(conceptoTxt)
   const codMet = METODO_A_CODIGO[(metodoTxt || 'efectivo').trim().toLowerCase()] || 'EFECTIVO'
   const [{ data: c }, { data: m }] = await Promise.all([
     sb.from('concepto_pago').select('id_concepto').eq('codigo', codConc).maybeSingle(),
@@ -459,6 +446,21 @@ export default function PagosPage() {
       })
       const json = await res.json()
       if (!res.ok) throw new Error(json.error || 'No se pudo guardar')
+      const actualizado = json.pago
+      if (actualizado?.id_pago) {
+        setPagos((lista) =>
+          lista.map((p) =>
+            p.id_pago === actualizado.id_pago
+              ? { ...p, ...actualizado, concepto: actualizado.concepto ?? editPago.concepto }
+              : p,
+          ),
+        )
+        setReciboListo((prev) =>
+          prev?.id_pago === actualizado.id_pago
+            ? { ...prev, ...actualizado, concepto: actualizado.concepto ?? editPago.concepto }
+            : prev,
+        )
+      }
       setEditPago(null)
       await fetchAll()
     } catch (err) {

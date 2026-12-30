@@ -5,6 +5,7 @@ import { getSupabaseAdmin } from '@/lib/supabase-server'
 import { registrarAuditoriaAcademia } from '@/lib/academia/auditoria'
 import { montoCuota } from '@/lib/academia/pago-cuota'
 import { refrescarEstadoCuota } from '@/lib/academia/pago-admin-server'
+import { idConceptoDesdeTexto } from '@/lib/academia/concepto-pago'
 
 export const dynamic = 'force-dynamic'
 
@@ -25,7 +26,10 @@ export async function PATCH(request) {
     const patch = {}
     if (body.monto != null) patch.monto = Number(body.monto)
     if (body.descuento != null) patch.descuento = Number(body.descuento)
-    if (body.concepto != null) patch.concepto = String(body.concepto).trim()
+    if (body.concepto != null) {
+      patch.concepto = String(body.concepto).trim()
+      patch.id_concepto = await idConceptoDesdeTexto(sb, patch.concepto)
+    }
     if (body.observaciones != null) patch.observaciones = body.observaciones?.trim() || null
     if (body.fecha_vencimiento != null) patch.fecha_vencimiento = body.fecha_vencimiento || null
     if (body.periodo_desde != null) patch.periodo_desde = body.periodo_desde || null

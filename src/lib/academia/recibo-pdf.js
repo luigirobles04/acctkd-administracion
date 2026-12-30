@@ -75,6 +75,17 @@ export function generarReciboPdfManual(pago, { academiaNombre = 'ACCTKD' } = {})
   doc.text(String(pago?.estado || 'pagado').toUpperCase(), 90, y + 15, { align: 'right' })
   y += 30
 
+  doc.setFillColor(255, 247, 237)
+  doc.roundedRect(6, y, 84, 14, 2, 2, 'F')
+  doc.setFont('helvetica', 'bold')
+  doc.setFontSize(7)
+  doc.setTextColor(194, 65, 12)
+  doc.text('CONCEPTO', 8, y + 5)
+  doc.setFontSize(9)
+  doc.setTextColor(15, 23, 42)
+  doc.text(labelConceptoPago(pago), 8, y + 10, { maxWidth: 80 })
+  y += 18
+
   campos.filas.forEach(([label, value]) => {
     doc.setDrawColor(226, 232, 240)
     doc.line(8, y, 88, y)

@@ -88,14 +88,15 @@ export const DIAS_SEMANA = [
   { id: 7, nombre: 'Domingo',   corto: 'Dom' },
 ]
 
-/** Etiquetas de pago: evita colisión entre columnas texto y embeds de catálogo en PostgREST */
+/** Texto visible del concepto: prioriza lo que escribió caja (columna `concepto`). */
 export function labelConceptoPago(p) {
   if (!p) return 'Pago'
-  return (
-    p.concepto_pago?.nombre ||
-    (typeof p.concepto === 'string' ? p.concepto : p.concepto?.nombre) ||
-    'Pago'
-  )
+  const textoLibre =
+    (typeof p.concepto === 'string' ? p.concepto.trim() : '') ||
+    (p.concepto?.nombre && String(p.concepto.nombre).trim()) ||
+    ''
+  if (textoLibre) return textoLibre
+  return p.concepto_pago?.nombre || 'Pago'
 }
 
 export function labelMetodoPago(p) {

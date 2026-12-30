@@ -43,12 +43,10 @@ export function camposRecibo(pago) {
     ['Alumno', nombreAlumnoRecibo(pago)],
     ['Código', alumno.codigo_alumno || '—'],
     ['DNI', alumno.dni || '—'],
-    ['Concepto', ''],
     ['Periodo', periodoRecibo(pago)],
     ['Fecha', ''],
     ['Método', ''],
     ['Sede', pago?.sede?.nombre || null],
-    ['Descuento', descuento > 0 ? descuento : null],
     ['Estado', pago?.estado || 'pagado'],
   ]
   return {
